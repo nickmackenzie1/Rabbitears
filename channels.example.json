@@ -127,6 +127,22 @@
       "musicQuery": "(\"smooth jazz\" OR \"weather channel music\" OR \"local on the 8s\" OR weatherstar) AND (music OR jazz)"
     },
     {
+      "id": "sunday-toons",
+      "num": 15,
+      "call": "SUN",
+      "name": "Sunday Night Animation",
+      "blurb": "The Simpsons, King of the Hill, Futurama, Family Guy and friends, taped with the ads.",
+      "query": "(simpsons OR \"king of the hill\" OR futurama OR \"family guy\" OR \"the critic\" OR \"the pjs\" OR \"animation domination\" OR \"fox sunday\") AND (commercials OR \"with commercials\" OR \"off air\" OR broadcast OR vhs)",
+      "minMinutes": 20,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1990 TO 2005]",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
+    },
+    {
       "id": "born-89",
       "num": 19,
       "call": "1989",
@@ -149,6 +165,25 @@
       "query": "subject:(commercials) AND year:[1990 TO 2000]",
       "minMinutes": 1,
       "rows": 120
+    },
+    {
+      "id": "after-dark",
+      "num": 23,
+      "call": "DARK",
+      "name": "After Dark",
+      "blurb": "Late-night cartoons and weirdness: Teletoon at Night, The Detour, Adult Swim. On from 9 PM to 5 AM.",
+      "hours": {
+        "start": "21:00",
+        "end": "05:00"
+      },
+      "query": "(\"teletoon at night\" OR \"the detour\" OR \"teletoon unleashed\" OR \"adult swim\" OR \"liquid television\" OR \"after dark\" OR \"late night cartoons\") AND (commercials OR bumps OR bumpers OR \"off air\" OR broadcast OR vhs)",
+      "minMinutes": 10,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1995 TO 2008]",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
     },
     {
       "id": "christmas",

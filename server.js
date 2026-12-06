@@ -61,6 +61,22 @@ function onBedtime(ch) {
   const b = config.bedtime;
   return !!(b && Array.isArray(b.channels) && b.channels.includes(ch.id));
 }
+// A channel with "hours" is only on the air inside them ("after dark"),
+// which is the same as being off the air from their end to their start.
+const hoursOff = (ch) => (ch.hours?.start && ch.hours?.end ? { start: ch.hours.end, end: ch.hours.start } : null);
+function offWindow(ch, ms) {
+  if (onBedtime(ch)) {
+    const w = offAirWindow(config.bedtime, ms);
+    if (w) return w;
+  }
+  return hoursOff(ch) ? offAirWindow(hoursOff(ch), ms) : null;
+}
+function offWindows(ch, from, to) {
+  const list = [];
+  if (onBedtime(ch)) list.push(...offAirWindows(config.bedtime, from, to));
+  if (hoursOff(ch)) list.push(...offAirWindows(hoursOff(ch), from, to));
+  return list.sort((a, b) => a.startMs - b.startMs);
+}
 
 // ---------- building playlists ----------
 function cachePath(id) {
@@ -210,6 +226,7 @@ function publicChannel(ch) {
     building: building.has(ch.id),
     tapes: pl ? pl.entries.filter((e) => e.kind === 'tape').length : 0,
     bedtime: onBedtime(ch),
+    hours: ch.hours || null,
   };
 }
 
@@ -230,8 +247,8 @@ function slim(e) {
 function nowOn(ch, now = Date.now()) {
   const base = { serverTime: now, channel: publicChannel(ch) };
 
-  if (onBedtime(ch)) {
-    const w = offAirWindow(config.bedtime, now);
+  {
+    const w = offWindow(ch, now);
     if (w) {
       const rand = seededRandom(`signoff:${w.startMs}`);
       const clip = signoffs.length ? signoffs[Math.floor(rand() * signoffs.length)] : null;
@@ -295,8 +312,8 @@ function guideSlots(ch, from, to) {
     else if (a.kind === 'break') slots.push({ ...slim(a), title: 'Commercial break' });
     else slots.push(slim(a));
   }
-  if (!onBedtime(ch)) return slots;
-  const windows = offAirWindows(config.bedtime, from, to);
+  const windows = offWindows(ch, from, to);
+  if (!windows.length) return slots;
   let out = slots;
   for (const w of windows) {
     const next = [];

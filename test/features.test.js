@@ -65,6 +65,12 @@ test('bedtime window across midnight', () => {
   const early = offAirWindow(bed, at(2026, 12, 6, 5, 0), Z);
   assert.equal(early.startMs, at(2026, 12, 5, 19, 30));
   assert.equal(offAirWindow(bed, at(2026, 12, 6, 6, 30), Z), null);
+  // Seconds into the minute don't shift the window.
+  assert.equal(offAirWindow(bed, at(2026, 12, 5, 21, 15) + 42_123, Z).startMs, at(2026, 12, 5, 19, 30));
+  // "After dark" hours are the reverse window.
+  const night = { start: '05:00', end: '21:00' };
+  assert.equal(offAirWindow(night, at(2026, 12, 5, 20, 45), Z).endMs, at(2026, 12, 5, 21, 0));
+  assert.equal(offAirWindow(night, at(2026, 12, 5, 22, 0), Z), null);
   const ws = offAirWindows(bed, at(2026, 12, 5, 18, 0), at(2026, 12, 5, 20, 0), Z);
   assert.equal(ws.length, 1);
 });

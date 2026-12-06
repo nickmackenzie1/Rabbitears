@@ -51,7 +51,9 @@ channel is a good candidate if it's slow).
 | 11 | News '90s | |
 | 12 | Movie Night | Superchannel, First Choice, The Movie Network, *Dinner and a Movie*; movies start on the hour or half hour with an "Up next" card |
 | 14 | Local Forecast | Amherstview conditions and 5-day forecast (Open-Meteo), music from the Archive |
+| 15 | Sunday Night Animation | Simpsons, King of the Hill, Futurama, Family Guy era with the ads; shows start on the half hour |
 | 19 | Born in '89 | |
+| 23 | After Dark | Teletoon at Night, The Detour, Adult Swim; only on the air 9 PM – 5 AM |
 | 21 | '90s Commercials | |
 | 25 | Christmas TV | only listed 20 Nov – 2 Jan |
 | 99 | My Tapes | everything you've taped, on a loop |
@@ -151,6 +153,7 @@ start), then `curl -X POST http://localhost:8790/api/reload`.
   "minMinutes": 10,              // skip clips shorter than this
   "slotMinutes": 30,             // optional: start tapes on the hour/half hour
   "season": { "from": "11-20", "to": "01-02" },  // optional: only list in these dates
+  "hours": { "start": "21:00", "end": "05:00" },   // optional: only on the air between these times
   "ai": false,                   // optional: skip the Ollama tidy-up
   "breaks": {                    // optional filler between tapes
     "query": "subject:(commercials) AND year:[1992 TO 2000]",

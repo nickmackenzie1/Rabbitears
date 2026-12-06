@@ -1,0 +1,85 @@
+:root {
+  --ink: #F2EEE6;
+  --dim: #bdb6ab;
+  --faint: #8a847c;
+  --line: #3a3632;
+  --panel: #1c1a18;
+  --ground: #0b0b0b;
+  --accent: #FF6A1A;
+  --mono: 'VT323', ui-monospace, monospace;
+  --sans: 'Jost', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; color: var(--ink); font-family: var(--sans); overflow: hidden; }
+button { font-family: var(--sans); cursor: pointer; }
+[hidden] { display: none !important; }
+.mono { font-family: var(--mono); }
+.dim { color: var(--faint); }
+.eyebrow { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--accent); }
+
+.tv { position: fixed; inset: 0; background: #000; }
+.tv.idle { cursor: none; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+.static { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.static.on { opacity: 1; }
+
+.fade { transition: opacity .4s; opacity: 0; pointer-events: none; }
+.fade.show { opacity: 1; pointer-events: auto; }
+
+.onair { position: absolute; top: 4.5vh; left: 4.4vw; display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+
+.osd { position: absolute; top: 4vh; right: 4.4vw; text-align: right; font-family: var(--mono); line-height: .9; text-shadow: 0 0 8px rgba(0,0,0,.8); }
+.osd-num { font-size: clamp(64px, 9vw, 128px); color: var(--accent); }
+.osd-call { font-size: clamp(22px, 2.4vw, 34px); letter-spacing: .05em; }
+
+.info { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(8,8,8,.88); border-top: 2px solid var(--accent); padding: 28px 4.4vw 32px; display: flex; align-items: flex-end; gap: 48px; }
+.info-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.info-title { font-size: clamp(24px, 2.7vw, 40px); font-weight: 500; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info-sub { font-size: 16px; color: var(--dim); }
+.info-next { font-size: 15px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-row { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.progress { flex: 1; height: 4px; background: var(--line); position: relative; }
+.progress-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); }
+#info-left { font-size: 24px; white-space: nowrap; }
+.info-side { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
+.clock { font-size: 44px; line-height: 1; }
+.buttons { display: flex; gap: 8px; }
+.buttons button { min-width: 56px; height: 48px; padding: 0 12px; background: transparent; border: 1px solid #5a554f; color: var(--ink); font-size: 15px; }
+button.primary { background: var(--accent); border: 0; color: var(--ground); font-weight: 700; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.nosignal { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.nosignal-title { font-family: var(--mono); font-size: 72px; background: rgba(0,0,0,.75); padding: 0 24px; }
+.nosignal-msg { font-size: 16px; letter-spacing: .1em; color: var(--ink); background: rgba(0,0,0,.75); padding: 6px 14px; max-width: 70vw; }
+
+.power { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+.power-name { font-size: 14px; letter-spacing: .5em; text-transform: uppercase; color: var(--accent); }
+button.big { height: 56px; padding: 0 40px; font-size: 18px; }
+
+/* Guide */
+.guide { position: absolute; inset: 0; background: rgba(11,11,11,.97); padding: 48px 4.4vw; display: flex; flex-direction: column; gap: 32px; overflow: hidden; }
+.guide-top { display: flex; gap: 40px; }
+.guide-preview { width: 30vw; max-width: 384px; aspect-ratio: 16/9; flex: none; position: relative; background: repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px), #121110; }
+.guide-preview span { position: absolute; top: 10px; right: 14px; font-size: 40px; color: var(--accent); line-height: 1; }
+.guide-head { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.guide-head-row { display: flex; justify-content: space-between; align-items: flex-start; }
+.guide-title { margin: 0; font-size: 40px; font-weight: 500; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-blurb { margin: 8px 0 0; font-size: 17px; color: var(--dim); max-width: 640px; }
+.hints { display: flex; gap: 24px; font-size: 14px; color: var(--faint); }
+.grid { display: flex; flex-direction: column; min-height: 0; }
+.grid-times { display: flex; height: 36px; align-items: center; border-bottom: 1px solid var(--line); padding-left: 200px; font-size: 24px; color: var(--dim); }
+.grid-times div { flex: 1; }
+.grid-rows { position: relative; overflow: hidden; }
+.row { display: flex; height: 56px; border-bottom: 1px solid #24211e; }
+.row-label { width: 200px; flex: none; display: flex; align-items: center; gap: 14px; }
+.row-label .mono { font-size: 30px; color: var(--accent); width: 36px; }
+.row-label .call { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.row.sel .row-label { background: var(--panel); }
+.row-slots { flex: 1; position: relative; }
+.slot { position: absolute; top: 6px; bottom: 6px; display: flex; align-items: center; padding: 0 14px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--panel); border-right: 4px solid var(--ground); }
+.slot.now { background: #2a2622; }
+.row.sel .slot.now { background: var(--accent); color: var(--ground); }
+.slot.empty { color: var(--faint); background: transparent; }
+.now-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); pointer-events: none; }

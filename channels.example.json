@@ -1,0 +1,51 @@
+{
+  "channels": [
+    {
+      "id": "saturday-87",
+      "num": 3,
+      "call": "TOON",
+      "name": "Saturday Morning '80s",
+      "blurb": "Cartoon blocks taped off the air, commercials and all.",
+      "query": "\"saturday morning\" AND (commercials OR \"with commercials\") AND year:[1980 TO 1989]",
+      "minMinutes": 10,
+      "breaks": { "query": "subject:(commercials) AND year:[1980 TO 1989]", "seconds": 90, "maxSeconds": 120 }
+    },
+    {
+      "id": "mtv-80s",
+      "num": 7,
+      "call": "MTV",
+      "name": "Music Television '80s",
+      "blurb": "Off-air MTV recordings with VJ links and ads.",
+      "query": "title:(MTV) AND (commercials OR vhs) AND year:[1981 TO 1989]",
+      "minMinutes": 15
+    },
+    {
+      "id": "news",
+      "num": 11,
+      "call": "NEWS",
+      "name": "Six O'Clock News",
+      "blurb": "Local evening newscasts from the '80s and '90s.",
+      "query": "(\"local news\" OR newscast) AND commercials AND year:[1980 TO 1999]",
+      "minMinutes": 10
+    },
+    {
+      "id": "late-night",
+      "num": 13,
+      "call": "LATE",
+      "name": "Late Night",
+      "blurb": "Talk shows and late movies, taped with the ads.",
+      "query": "(\"late night\" OR \"tonight show\" OR letterman) AND commercials",
+      "minMinutes": 15
+    },
+    {
+      "id": "ads",
+      "num": 21,
+      "call": "ADS",
+      "name": "Commercials Only",
+      "blurb": "Nothing but old ads, 1950s to 1990s, on shuffle.",
+      "query": "subject:(commercials) AND year:[1950 TO 1999]",
+      "minMinutes": 1,
+      "rows": 120
+    }
+  ]
+}

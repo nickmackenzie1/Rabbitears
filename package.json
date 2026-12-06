@@ -1,0 +1,12 @@
+{
+  "name": "rabbitears",
+  "version": "0.1.0",
+  "description": "A fake cable box for old TV broadcasts on the Internet Archive. Part of the House.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

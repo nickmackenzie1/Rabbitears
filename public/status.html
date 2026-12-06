@@ -152,7 +152,7 @@ function tapeRow(i, idx) {
   const meta = [hasYear(i.title, i.year) ? '' : i.year, i.duration ? `${Math.round(i.duration / 60)} min` : '', i.position ? `stopped at ${Math.round(i.position / 60)} min` : '']
     .filter(Boolean).join(' · ');
   const tvs = (lastStatus?.screens || []).map((t) => `<button data-tv="${esc(t.id)}" data-i="${idx}">ON ${esc(t.name).toUpperCase()}</button>`).join('');
-  return `<div class="tape">${i.thumb ? `<img src="${esc(i.thumb)}" alt="" loading="lazy" style="grid-row:1/span 2;width:96px;height:58px;object-fit:cover;background:#121110">` : ''}<div class="tt">${esc(i.title)}${meta ? ` <span class="tm">· ${esc(meta)}</span>` : ''}</div>
+  return `<div class="tape">${i.thumb ? `<img src="${esc(i.thumb)}" alt="" loading="lazy" onerror="this.remove()" style="grid-row:1/span 2;width:96px;height:58px;object-fit:cover;background:#121110">` : ''}<div class="tt">${esc(i.title)}${meta ? ` <span class="tm">· ${esc(meta)}</span>` : ''}</div>
     <div class="tb">${esc(i.blurb || 'No summary yet.')}</div>
     <div class="ta"><button class="primary" data-watch="${idx}">▶ WATCH</button>${tvs}</div></div>`;
 }

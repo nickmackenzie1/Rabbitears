@@ -148,8 +148,24 @@ function showOsd(ms = 4000) {
 }
 function showInfo(ms = 7000) {
   renderInfo();
+  if (isPhone()) return showPhone(ms || 5000);
   flash($('info'), ms);
 }
+// The phone overlay mirrors the info bar.
+const isPhone = () => matchMedia('(pointer: coarse) and (max-width: 950px)').matches;
+function renderPhone() {
+  const ch = current();
+  $('m-icon').src = ch?.icon || '/icon.svg';
+  $('m-chan').textContent = state.vod ? 'On Demand' : ch ? `${ch.num}  ${ch.name}` : '';
+  $('m-title').textContent = $('info-title').textContent;
+  $('m-sub').textContent = [$('info-sub').textContent, $('info-left').textContent].filter(Boolean).join(' · ');
+}
+function showPhone(ms = 4000) {
+  if (!isPhone() || state.guideOpen || vod.open || !state.power) return;
+  renderPhone();
+  flash($('m-ui'), ms);
+}
+
 function renderInfo() {
   const ch = current();
   const n = state.now;
@@ -710,6 +726,7 @@ async function openGuide() {
   state.guideSel = state.index;
   $('guide').hidden = false;
   tvEl.classList.add('guide-open'); // the picture shrinks into the preview box and keeps playing
+  $('m-ui').classList.remove('show');
   clearBubbles();
   const from = Math.floor(serverNow() / 1800e3) * 1800e3;
   const to = from + 90 * 60e3;
@@ -771,7 +788,7 @@ function renderGuide(from, to) {
   });
   const line = document.createElement('div');
   line.className = 'now-line';
-  line.style.left = `calc(200px + (100% - 200px) * ${(t - from) / span})`;
+  line.style.left = `calc(var(--label-w) + (100% - var(--label-w)) * ${(t - from) / span})`;
   rows.appendChild(line);
 
   const sel = state.guideRows[state.guideSel];
@@ -956,6 +973,7 @@ async function openVod({ search = null, catId = null } = {}) {
   ['osd', 'onair', 'info'].forEach((id) => $(id).classList.remove('show'));
   vod.open = true;
   $('vod').hidden = false;
+  $('m-ui').classList.remove('show');
   postState();
   const { body } = await api(`/api/ondemand${profileQuery()}`).catch(() => ({ body: {} }));
   vod.cats = body.categories || [];
@@ -1001,7 +1019,7 @@ function renderVod() {
             .filter(Boolean).join(' · ');
           const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
           return `<div class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
-            ${it.poster || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.thumb)}" alt="" loading="lazy">` : ''}
+            ${it.poster || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
             <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
             ${i === vod.ii && (it.blurb || it.about) ? `<div class="b">${esc(it.blurb || '')}${it.about ? `<span class="about">${esc(it.about)}</span>` : ''}</div>` : ''}
             ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</div>`;
@@ -1012,6 +1030,25 @@ function renderVod() {
   document.querySelector('#vod-items .focus')?.scrollIntoView({ block: 'nearest' });
   $('vod-hint').textContent = vod.focus === 'cats' ? 'OK / ▶  Open   ▲ ▼  Browse   BACK  Live TV' : 'OK  Play   ▲ ▼  Browse   ◀  Categories   BACK  Categories';
 }
+$('vod-cats').addEventListener('click', (e) => {
+  const el = e.target.closest('.vod-cat');
+  if (!el) return;
+  vod.ci = [...$('vod-cats').children].indexOf(el);
+  vod.focus = 'items';
+  loadVodItems().then(() => {
+    vod.focus = 'items';
+    renderVod();
+  });
+});
+$('vod-items').addEventListener('click', (e) => {
+  const el = e.target.closest('.vod-item');
+  if (!el) return;
+  const i = [...$('vod-items').children].indexOf(el);
+  if (vod.focus === 'items' && vod.ii === i) return playVod(vod.items[i], { fromMenu: true });
+  vod.focus = 'items';
+  vod.ii = i;
+  renderVod(); // first tap selects and shows the summary; second tap plays
+});
 let vodCatTimer = null;
 function vodKey(cmd) {
   if (vod.focus === 'cats') {
@@ -1255,8 +1292,39 @@ function wake() {
   idleTimer = setTimeout(() => tvEl.classList.add('idle'), 3000);
   if (state.power && !state.guideOpen) { showOsd(4000); showInfo(4000); }
 }
-tvEl.addEventListener('mousemove', wake);
-tvEl.addEventListener('touchstart', wake, { passive: true });
+tvEl.addEventListener('mousemove', (e) => !isPhone() && wake(e));
+
+// Phones: tap shows the overlay, swipe up/down changes channel.
+let touch0 = null;
+tvEl.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  touch0 = { x: t.clientX, y: t.clientY, at: Date.now(), target: e.target };
+}, { passive: true });
+tvEl.addEventListener('touchend', (e) => {
+  if (!touch0 || !state.power || state.guideOpen || vod.open) return (touch0 = null);
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touch0.x;
+  const dy = t.clientY - touch0.y;
+  const onControl = touch0.target.closest('button, a, .m-top, .m-bottom');
+  touch0 = null;
+  if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+    if (state.vod) return;
+    action(dy < 0 ? 'up' : 'down');
+    return;
+  }
+  if (!onControl && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    const ui = $('m-ui');
+    if (ui.classList.contains('show')) ui.classList.remove('show');
+    else showPhone(5000);
+  }
+});
+$('m-ui').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-a]')?.dataset.a;
+  if (a) {
+    action(a);
+    if (a === 'up' || a === 'down') showPhone(4000);
+  }
+});
 
 // ---------- remote control link ----------
 function postState() {

@@ -90,6 +90,25 @@
   <div id="bubbles" class="bubbles" aria-live="polite"></div>
   <div id="toast" class="toast fade"></div>
 
+  <!-- Phone overlay: tap to show, swipe up/down to change channel -->
+  <div id="m-ui" class="m-ui" aria-hidden="true">
+    <div class="m-top">
+      <img id="m-icon" class="m-icon" alt="">
+      <div class="m-text"><div id="m-chan" class="m-chan"></div><div id="m-title" class="m-title"></div></div>
+      <a href="/home" class="m-home" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></a>
+    </div>
+    <div class="m-bottom">
+      <div id="m-sub" class="m-sub"></div>
+      <div class="m-buttons">
+        <button data-a="down" aria-label="Channel down">◀ CH</button>
+        <button data-a="guide">GUIDE</button>
+        <button data-a="ondemand">ON DEMAND</button>
+        <button data-a="up" aria-label="Channel up">CH ▶</button>
+      </div>
+      <div class="m-hint">Swipe up or down to change channel</div>
+    </div>
+  </div>
+
   <div id="onair" class="onair fade"><span class="dot"></span>On air</div>
 
   <div id="osd" class="osd fade" aria-live="polite">
@@ -147,6 +166,7 @@
       <div id="pin-dots" class="mono pin-dots">· · · ·</div>
     </div>
     <div id="power-hint" class="dim">or press any key</div>
+    <div class="power-links"><a href="/remote">Use this phone as a remote</a><a href="/home">Home</a></div>
     <a class="power-home" href="/home">Home · Remote · On Demand · Settings</a>
   </div>
 </main>

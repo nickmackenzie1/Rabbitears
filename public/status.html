@@ -127,6 +127,7 @@ button:disabled{opacity:.5;cursor:default}
   <div class="pblurb" id="p-blurb"></div>
   <button id="p-close">CLOSE</button>
 </div>
+<script src="/nav.js"></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

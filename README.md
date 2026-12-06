@@ -26,7 +26,9 @@ when they're gathered. It:
   "sat morn cartoons 10-94 VHS rip WGN pt2" → "WGN Saturday Cartoons · Oct '94"
 - writes the one-line blurb shown in the info bar and guide
 
-Verdicts are cached per item, so the weekly refresh only asks about new
+Uploads that hold several programmes (a tape with three movies, say) are
+reviewed one programme at a time, so each gets its own title and summary.
+Verdicts are cached per programme, so the weekly refresh only asks about new
 uploads. It never empties a channel: if the model drops nearly everything,
 its drops are ignored. If Ollama is off, raw titles are used.
 
@@ -38,6 +40,28 @@ its drops are ignored. If Ollama is off, raw titles are used.
 
 Add `"ai": false` to a channel to skip it for that channel (the ads-only
 channel is a good candidate if it's slow).
+
+## Pages
+
+| Page | What it's for |
+| --- | --- |
+| `/home` | Start here: buttons for everything, what the box is doing, what each TV is showing |
+| `/` | The TV itself |
+| `/remote` | Phone remote, On Demand browsing, make a channel, channel ideas |
+| `/status` | Behind the Scenes: live jobs and progress, every channel's tapes (watch them right there or send them to a TV) |
+| `/settings` | PIN, bedtime, kids' channels, alerts, and every channel's search, number, hours and mark |
+
+Every page except the TV has the same bar along the top, so Home is always one tap away.
+Settings keep one step of undo (`channels.json.bak`).
+
+## On Demand
+
+Channel 00, D on a keyboard, Select/View on a controller, or ON DEMAND on the
+remote opens a menu of every programme the box has found: Continue watching,
+Liked, My Tapes, then every channel. Pick one and it plays from the start, or
+from where you stopped. Pause, ◀ 10 s, ▶ 30 s; Back returns to the menu.
+From the phone, browse or search and tap to play on the TV, or send a search
+to the TV's menu.
 
 ## Channels in the box
 
@@ -73,13 +97,14 @@ channel is a good candidate if it's slow).
 | Rewind 10 s / forward 30 s | ◀ ▶ | D-pad ◀ ▶ | ◀◀, ▶ |
 | Back to live | L | RB | LIVE |
 | Tape it (to My Tapes) | R | Y | ● REC |
-| CRT look on/off | C | Select / View | CRT |
+| CRT look on/off | C | | CRT |
 | Mute, volume | M, + / − | | MUTE, VOL ± |
 | Like / nope this tape | U / N | RT / LT | ▲ LIKE / ▼ NOPE |
 | Pop-up facts on/off | V | L3 (stick click) | POP-UPS |
 | Announcer on/off | A | | ANNOUNCER |
 | Power (back to profiles) | O | | POWER |
 | Station bug on/off | B | | |
+| On Demand | D | Select / View | ON DEMAND |
 | Full screen | F | | |
 
 **Phone remote:** open `/remote` (e.g. `tv.mackenzie.house/remote`) and add

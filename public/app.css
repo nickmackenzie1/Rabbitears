@@ -236,3 +236,6 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .vod-item.focus { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
 .vod-item.focus .t { color: var(--accent); }
 .vod-hint { font-size: 14px; color: var(--faint); letter-spacing: .05em; }
+
+.power-home { position: absolute; bottom: 5vh; color: var(--faint); font-size: 15px; text-decoration: none; letter-spacing: .05em; }
+.power-home:hover { color: var(--accent); }

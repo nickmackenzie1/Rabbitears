@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Rabbit Ears · Settings</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#F2EEE6;--dim:#bdb6ab;--faint:#8a847c;--line:#3a3632;--panel:#1c1a18;--ground:#0b0b0b;--accent:#FF6A1A;--bad:#ff5a4f;--ok:#4cc38a}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:28px 16px 140px;display:flex;flex-direction:column;gap:28px}
+.eyebrow{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--accent)}
+h1{margin:6px 0 0;font-size:36px;font-weight:500}
+section{background:var(--panel);padding:20px;display:flex;flex-direction:column;gap:16px}
+section > h2{margin:0;font-size:20px;font-weight:500}
+section > p.hint{margin:-8px 0 0;color:var(--faint);font-size:14px}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--dim)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+input[type=text],input[type=number],input[type=time],input[type=url],input[type=password],select,textarea{font:inherit;font-size:16px;background:#121110;color:var(--ink);border:1px solid var(--line);padding:10px 12px;min-height:44px;width:100%}
+textarea{resize:vertical;min-height:70px;font-size:15px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+label.c{display:flex;align-items:center;gap:10px;font-size:15px;min-height:36px;cursor:pointer}
+label.c input{width:20px;height:20px;accent-color:var(--accent)}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 14px}
+.checks .num{font-family:'VT323',monospace;font-size:20px;color:var(--accent);min-width:26px}
+.ch{border-top:1px solid #2a2724}
+.ch > summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:44px 32px 1fr auto;gap:12px;align-items:center;padding:12px 0}
+.ch > summary::-webkit-details-marker{display:none}
+.ch > summary .n{font-family:'VT323',monospace;font-size:28px;color:var(--accent)}
+.ch > summary img{width:32px;height:32px}
+.ch > summary .nm{font-size:17px}
+.ch > summary .tag{font-size:13px;color:var(--faint)}
+.ch.off > summary .nm,.ch.off > summary .n{opacity:.45}
+.ch .body{display:flex;flex-direction:column;gap:14px;padding:4px 0 18px}
+button{font:inherit;font-size:15px;color:var(--ink);background:transparent;border:1px solid #5a554f;min-height:44px;padding:0 16px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ground);font-weight:700}
+button.danger{border-color:var(--bad);color:var(--bad)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(11,11,11,.97);border-top:2px solid var(--accent);z-index:15}
+.bar div.in{max-width:900px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar .msg{flex:1;min-width:200px;font-size:15px;color:var(--dim)}
+.bar .msg.bad{color:var(--bad)}.bar .msg.ok{color:var(--ok)}
+.bar ul{margin:4px 0 0;padding-left:18px}
+.note{font-size:13px;color:var(--faint)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="eyebrow">Rabbit Ears</div><h1>Settings</h1></header>
+
+  <section>
+    <h2>Household</h2>
+    <div class="row">
+      <label class="f">Grown-ups PIN (4 digits, blank for none)
+        <input id="pin" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" autocomplete="off"></label>
+      <label class="f">Kids’ names, for the announcer’s goodnight
+        <input id="names" type="text" placeholder="e.g. Sam, Riley"></label>
+    </div>
+    <label class="c"><input id="announcer" type="checkbox"> Announcer reads Up Next cards, block changes and goodnight</label>
+  </section>
+
+  <section>
+    <h2>Bedtime</h2>
+    <p class="hint">These channels sign off at bedtime, show colour bars, and come back in the morning.</p>
+    <div class="row">
+      <label class="f">Off the air at <input id="bed-start" type="time"></label>
+      <label class="f">Back on at <input id="bed-end" type="time"></label>
+    </div>
+    <div class="checks" id="bed-channels"></div>
+  </section>
+
+  <section>
+    <h2>Kids profile</h2>
+    <p class="hint">The channels the Kids profile can see. On Demand only shows them these channels’ tapes.</p>
+    <div class="checks" id="kids-channels"></div>
+  </section>
+
+  <section>
+    <h2>Weather alerts</h2>
+    <label class="c"><input id="alerts-on" type="checkbox"> Show Environment Canada warnings as a crawl</label>
+    <div class="row">
+      <label class="f">Repeat every (minutes) <input id="alerts-every" type="number" min="5" max="120"></label>
+      <label class="f">Alerts feed <input id="alerts-feed" type="url"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Channels</h2>
+    <p class="hint">Tap a channel to change it. Changing a search makes that channel gather again after you save.</p>
+    <div id="channels"></div>
+    <div><button id="add">+ ADD A CHANNEL</button></div>
+  </section>
+
+  <section>
+    <h2>Everything, as text</h2>
+    <p class="hint">The whole settings file. For the things above, or anything they don’t cover (like Channel 6’s blocks).</p>
+    <div><button id="raw-toggle">SHOW THE TEXT</button></div>
+    <textarea id="raw" rows="24" spellcheck="false" hidden style="font-family:ui-monospace,monospace;font-size:13px"></textarea>
+  </section>
+</div>
+
+<div class="bar"><div class="in">
+  <div class="msg" id="msg" aria-live="polite">Loading…</div>
+  <button id="undo">UNDO LAST SAVE</button>
+  <button class="primary" id="save">SAVE</button>
+</div></div>
+
+<script src="/nav.js"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const SHAPES = ['tv', 'circle', 'square', 'pill', 'diamond', 'shield'];
+let cfg = null;
+let dirty = false;
+let rawOpen = false;
+
+function msg(text, kind = '') {
+  const m = $('msg');
+  m.className = `msg ${kind}`;
+  m.innerHTML = text;
+}
+function touch() {
+  dirty = true;
+  msg('Unsaved changes.');
+}
+
+const profile = (id) => (cfg.profiles ||= []).find((p) => p.id === id);
+const sortedChannels = () => [...cfg.channels].sort((a, b) => Number(a.num) - Number(b.num));
+
+function checks(boxId, selected, onChange, filter = () => true) {
+  const box = $(boxId);
+  box.innerHTML = sortedChannels()
+    .filter(filter)
+    .map((c) => `<label class="c"><input type="checkbox" value="${esc(c.id)}" ${selected.includes(c.id) ? 'checked' : ''}><span class="num">${esc(String(c.num).padStart(2, '0'))}</span>${esc(c.name)}</label>`)
+    .join('');
+  box.onchange = () => {
+    onChange([...box.querySelectorAll('input:checked')].map((i) => i.value));
+    touch();
+  };
+}
+
+function channelCard(c) {
+  const d = document.createElement('details');
+  d.className = `ch${c.enabled === false ? ' off' : ''}`;
+  const kind = c.type === 'station' ? 'weekly schedule' : c.type === 'weather' ? 'weather' : c.type === 'tapes' ? 'my tapes' : c.type === 'cableguide' ? 'cable guide' : c.type === 'ondemand' ? 'on demand' : 'Archive search';
+  const icon = c.id ? `/api/icons/${encodeURIComponent(c.id)}.svg?v=${Date.now()}` : '/icon.svg';
+  d.innerHTML = `<summary><span class="n">${esc(String(c.num ?? '').padStart(2, '0'))}</span><img src="${icon}" alt=""><span class="nm">${esc(c.name || 'New channel')}</span><span class="tag">${c.enabled === false ? 'off · ' : ''}${kind}</span></summary>
+  <div class="body">
+    <label class="c"><input data-k="enabled" type="checkbox" ${c.enabled !== false ? 'checked' : ''}> On (shown in the lineup)</label>
+    <div class="row">
+      <label class="f">Number <input data-k="num" type="number" min="0" max="999" value="${esc(c.num)}"></label>
+      <label class="f">Name <input data-k="name" type="text" value="${esc(c.name)}"></label>
+      <label class="f">Call letters <input data-k="call" type="text" maxlength="5" value="${esc(c.call || '')}"></label>
+    </div>
+    <label class="f">Guide line <input data-k="blurb" type="text" value="${esc(c.blurb || '')}"></label>
+    ${!c.type ? `
+    <label class="f">Archive search <textarea data-k="query">${esc(c.query || '')}</textarea></label>
+    <div class="row">
+      <label class="f">Skip clips shorter than (minutes) <input data-k="minMinutes" type="number" min="0" max="240" value="${esc(c.minMinutes ?? 5)}"></label>
+      <label class="f">Tapes to pull from the Archive <input data-k="rows" type="number" min="5" max="500" value="${esc(c.rows ?? 60)}"></label>
+    </div>
+    <label class="c"><input data-k="slots" type="checkbox" ${c.slotMinutes ? 'checked' : ''}> Start shows on the hour and half hour, with Up Next cards</label>
+    <label class="c"><input data-k="ai" type="checkbox" ${c.ai !== false ? 'checked' : ''}> Ollama reviews the tapes (titles, summaries, drops junk)</label>
+    <label class="f">Commercials between tapes: search (blank for none) <input data-k="adsQuery" type="text" value="${esc(c.breaks?.query || '')}"></label>` : ''}
+    ${c.type === 'weather' ? `<div class="row">
+      <label class="f">Place <input data-k="place" type="text" value="${esc(c.place || '')}"></label>
+      <label class="f">Latitude <input data-k="lat" type="number" step="0.01" value="${esc(c.lat)}"></label>
+      <label class="f">Longitude <input data-k="lon" type="number" step="0.01" value="${esc(c.lon)}"></label></div>` : ''}
+    ${c.type === 'station' ? '<p class="note">Channel 6’s blocks are edited in “Everything, as text” below.</p>' : ''}
+    <div class="row">
+      <label class="f">Only on the air from <input data-k="hoursStart" type="time" value="${esc(c.hours?.start || '')}"></label>
+      <label class="f">…until <input data-k="hoursEnd" type="time" value="${esc(c.hours?.end || '')}"></label>
+    </div>
+    <div class="row">
+      <label class="f">Mark shape <select data-k="shape">${SHAPES.map((x) => `<option ${(c.icon?.shape || '') === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="" ${!c.icon?.shape ? 'selected' : ''}>automatic</option></select></label>
+      <label class="f">Mark colour <input data-k="color" type="color" value="${esc(c.icon?.color || '#ff6a1a')}"></label>
+      <label class="f">Your own logo (image address) <input data-k="logo" type="url" value="${esc(c.logo || '')}"></label>
+    </div>
+    <label class="c"><input data-k="bug" type="checkbox" ${c.bug !== false ? 'checked' : ''}> Show the station bug in the corner</label>
+    ${c.custom || !c.id ? '<div><button class="danger" data-k="delete">REMOVE THIS CHANNEL</button></div>' : ''}
+  </div>`;
+  const set = (k, v) => {
+    if (v === '' || v == null) delete c[k];
+    else c[k] = v;
+  };
+  d.addEventListener('input', (e) => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (k === 'enabled') v ? delete c.enabled : (c.enabled = false);
+    else if (k === 'num') c.num = Number(v);
+    else if (['minMinutes', 'rows', 'lat', 'lon'].includes(k)) set(k, v === '' ? '' : Number(v));
+    else if (k === 'slots') v ? (c.slotMinutes = 30) : delete c.slotMinutes;
+    else if (k === 'ai') v ? delete c.ai : (c.ai = false);
+    else if (k === 'bug') v ? delete c.bug : (c.bug = false);
+    else if (k === 'adsQuery') v.trim() ? (c.breaks = { seconds: 90, maxSeconds: 120, ...(c.breaks || {}), query: v.trim() }) : delete c.breaks;
+    else if (k === 'hoursStart' || k === 'hoursEnd') {
+      const h = { ...(c.hours || {}), [k === 'hoursStart' ? 'start' : 'end']: v };
+      h.start && h.end ? (c.hours = h) : !h.start && !h.end ? delete c.hours : (c.hours = h);
+    } else if (k === 'shape') v ? (c.icon = { ...(c.icon || {}), shape: v }) : c.icon && delete c.icon.shape;
+    else if (k === 'color') c.icon = { ...(c.icon || {}), color: v };
+    else set(k, typeof v === 'string' ? v : v);
+    if (k === 'name' && !c.id) c._newName = v;
+    d.querySelector('.nm').textContent = c.name || 'New channel';
+    d.querySelector('.n').textContent = String(c.num ?? '').padStart(2, '0');
+    d.classList.toggle('off', c.enabled === false);
+    touch();
+  });
+  d.addEventListener('click', (e) => {
+    if (e.target.dataset.k !== 'delete') return;
+    if (!confirm(`Remove ${c.name || 'this channel'}?`)) return;
+    cfg.channels = cfg.channels.filter((x) => x !== c);
+    renderAll();
+    touch();
+  });
+  return d;
+}
+
+function renderAll() {
+  const fam = profile('family') || cfg.profiles?.[0];
+  $('pin').value = fam?.pin || '';
+  $('names').value = (cfg.announcer?.names || []).join(', ');
+  $('announcer').checked = cfg.announcer?.enabled !== false;
+  $('bed-start').value = cfg.bedtime?.start || '';
+  $('bed-end').value = cfg.bedtime?.end || '';
+  checks('bed-channels', cfg.bedtime?.channels || [], (ids) => ((cfg.bedtime ||= {}).channels = ids), (c) => !c.type || c.type === 'station');
+  const kids = profile('kids');
+  if (kids) checks('kids-channels', kids.channels || [], (ids) => (kids.channels = ids), (c) => c.type !== 'ondemand');
+  else $('kids-channels').innerHTML = '<p class="note">No Kids profile in the settings.</p>';
+  $('alerts-on').checked = cfg.alerts?.enabled !== false;
+  $('alerts-every').value = cfg.alerts?.everyMinutes ?? 15;
+  $('alerts-feed').value = cfg.alerts?.feed || '';
+  const list = $('channels');
+  list.innerHTML = '';
+  for (const c of sortedChannels()) list.appendChild(channelCard(c));
+  if (rawOpen) $('raw').value = JSON.stringify(cfg, null, 2);
+}
+
+// Household, bedtime and alerts fields.
+$('pin').addEventListener('input', (e) => {
+  let fam = profile('family');
+  if (!fam) cfg.profiles.unshift((fam = { id: 'family', name: 'Grown-ups' }));
+  fam.pin = e.target.value.replace(/\D/g, '').slice(0, 4);
+  touch();
+});
+$('names').addEventListener('input', (e) => {
+  (cfg.announcer ||= {}).names = e.target.value.split(',').map((x) => x.trim()).filter(Boolean);
+  touch();
+});
+$('announcer').addEventListener('change', (e) => {
+  (cfg.announcer ||= {}).enabled = e.target.checked;
+  touch();
+});
+for (const [id, k] of [['bed-start', 'start'], ['bed-end', 'end']]) {
+  $(id).addEventListener('input', (e) => {
+    (cfg.bedtime ||= {})[k] = e.target.value;
+    touch();
+  });
+}
+$('alerts-on').addEventListener('change', (e) => {
+  (cfg.alerts ||= {}).enabled = e.target.checked;
+  touch();
+});
+$('alerts-every').addEventListener('input', (e) => {
+  (cfg.alerts ||= {}).everyMinutes = Number(e.target.value) || 15;
+  touch();
+});
+$('alerts-feed').addEventListener('input', (e) => {
+  (cfg.alerts ||= {}).feed = e.target.value;
+  touch();
+});
+
+$('add').addEventListener('click', () => {
+  const used = new Set(cfg.channels.map((c) => Number(c.num)));
+  let num = 30;
+  while (used.has(num)) num++;
+  const c = { id: '', num, name: '', call: '', blurb: '', query: '', minMinutes: 15, custom: true };
+  cfg.channels.push(c);
+  renderAll();
+  const cards = [...document.querySelectorAll('.ch')];
+  const card = cards.find((x) => x.querySelector('.n').textContent === String(num).padStart(2, '0'));
+  if (card) {
+    card.open = true;
+    card.scrollIntoView({ block: 'center' });
+    card.querySelector('[data-k="name"]').focus();
+  }
+  touch();
+});
+
+$('raw-toggle').addEventListener('click', () => {
+  rawOpen = !rawOpen;
+  $('raw').hidden = !rawOpen;
+  $('raw-toggle').textContent = rawOpen ? 'HIDE THE TEXT' : 'SHOW THE TEXT';
+  if (rawOpen) $('raw').value = JSON.stringify(cfg, null, 2);
+});
+$('raw').addEventListener('input', touch);
+
+async function save() {
+  let out = cfg;
+  if (rawOpen) {
+    try {
+      out = JSON.parse($('raw').value);
+    } catch (err) {
+      return msg(`The text isn’t valid: ${esc(err.message)}`, 'bad');
+    }
+  }
+  // New channels get an id from their name.
+  for (const c of out.channels || []) {
+    if (!c.id) {
+      let id = `custom-${String(c.name || 'channel').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'channel'}`;
+      while (out.channels.some((x) => x !== c && x.id === id)) id += '-2';
+      c.id = id;
+    }
+    delete c._newName;
+    // No call letters? Use the name's initials (Hockey Night → HN).
+    if (!c.call && c.name) c.call = c.name.split(/\s+/).map((w) => w[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 5);
+  }
+  msg('Saving…');
+  const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (!res) return msg('Couldn’t reach the box.', 'bad');
+  if (!res.ok) return msg(`Not saved:<ul>${(body.problems || [body.error || 'something went wrong']).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`, 'bad');
+  cfg = out;
+  dirty = false;
+  renderAll();
+  msg('Saved. TVs pick up the changes the next time they change channel.', 'ok');
+}
+$('save').addEventListener('click', save);
+$('undo').addEventListener('click', async () => {
+  if (!confirm('Go back to the settings before your last save?')) return;
+  const res = await fetch('/api/settings/undo', { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) return msg('Nothing to undo.', 'bad');
+  cfg = await res.json();
+  dirty = false;
+  renderAll();
+  msg('Back to the previous settings.', 'ok');
+});
+window.addEventListener('beforeunload', (e) => {
+  if (dirty) e.preventDefault();
+});
+
+(async () => {
+  const res = await fetch('/api/settings').catch(() => null);
+  if (!res || !res.ok) return msg('Couldn’t load the settings.', 'bad');
+  cfg = await res.json();
+  cfg.profiles ||= [];
+  renderAll();
+  msg('All changes are kept here until you press Save.');
+})();
+</script>
+</body>
+</html>

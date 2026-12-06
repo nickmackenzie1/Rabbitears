@@ -51,6 +51,7 @@ async function loadChannels() {
   const parsed = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
   config = Array.isArray(parsed) ? { channels: parsed } : parsed;
   channels = (config.channels || [])
+    .filter((c) => c && c.enabled !== false)
     .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide', 'ondemand'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
     .sort((a, b) => Number(a.num) - Number(b.num));
   // On Demand lives on channel 00, whether or not channels.json mentions it.
@@ -614,6 +615,43 @@ async function announce(prompt) {
 const spokenTime = (ms) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(':00', '').replace(/\s?[ap]\.?m\.?/i, '');
 
+// ---------- settings ----------
+// Checks a whole settings object before it replaces channels.json.
+function checkSettings(cfg) {
+  const problems = [];
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.channels)) return ['Settings need a list of channels.'];
+  const ids = new Set();
+  const nums = new Map();
+  for (const c of cfg.channels) {
+    if (!c || typeof c !== 'object') { problems.push('A channel entry is empty.'); continue; }
+    if (!c.id || !/^[a-z0-9][a-z0-9_-]*$/i.test(c.id)) problems.push(`“${c.name || '?'}” needs an id of letters, numbers and dashes.`);
+    if (ids.has(c.id)) problems.push(`Two channels share the id “${c.id}”.`);
+    ids.add(c.id);
+    const n = Number(c.num);
+    if (!Number.isInteger(n) || n < 0 || n > 999) problems.push(`“${c.name || c.id}” needs a channel number from 0 to 999.`);
+    else if (c.enabled !== false) {
+      if (nums.has(n)) problems.push(`Channel ${n} is used by both “${nums.get(n)}” and “${c.name || c.id}”.`);
+      nums.set(n, c.name || c.id);
+    }
+    if (!c.type && !c.query) problems.push(`“${c.name || c.id}” needs an Archive search.`);
+    if (c.hours && (!time.test(c.hours.start || '') || !time.test(c.hours.end || ''))) problems.push(`“${c.name || c.id}” has on-air hours that aren’t times like 21:00.`);
+  }
+  const b = cfg.bedtime;
+  if (b && (!time.test(b.start || '') || !time.test(b.end || ''))) problems.push('Bedtime needs times like 19:30.');
+  for (const p of cfg.profiles || []) if (p.pin && !/^\d{4}$/.test(String(p.pin))) problems.push(`The PIN for ${p.name} must be 4 digits.`);
+  return problems;
+}
+
+async function saveSettings(cfg) {
+  if (existsSync(channelsFile)) await fs.copyFile(channelsFile, `${channelsFile}.bak`); // one step of undo
+  await fs.writeFile(channelsFile, JSON.stringify(cfg, null, 2));
+  await loadChannels();
+  // Anything whose search changed gathers again; the rest just rebuild from the cache.
+  for (const ch of channels) ensure(ch);
+  loadSignoffs();
+}
+
 // ---------- behind the scenes ----------
 function statusSnapshot() {
   const running = jobs.live();
@@ -738,7 +776,7 @@ async function readBody(req) {
   let s = '';
   for await (const c of req) {
     s += c;
-    if (s.length > 1e5) throw new Error('body too large');
+    if (s.length > 2e6) throw new Error('body too large');
   }
   return s ? JSON.parse(s) : {};
 }
@@ -755,7 +793,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
 };
 async function serveStatic(req, res, urlPath) {
-  let rel = urlPath === '/' ? '/index.html' : urlPath === '/remote' ? '/remote.html' : urlPath === '/status' ? '/status.html' : urlPath;
+  let rel = urlPath === '/' ? '/index.html' : urlPath === '/remote' ? '/remote.html' : urlPath === '/status' ? '/status.html' : urlPath === '/settings' ? '/settings.html' : urlPath === '/home' ? '/home.html' : urlPath;
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'forbidden' });
   try {
@@ -1029,6 +1067,24 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=300' });
       return res.end(iconSvg(ch));
+    }
+
+    // ---------- settings ----------
+    if (a === 'settings' && req.method === 'GET') {
+      return send(res, 200, JSON.parse(await fs.readFile(channelsFile, 'utf8')));
+    }
+    if (a === 'settings' && b === 'undo' && req.method === 'POST') {
+      if (!existsSync(`${channelsFile}.bak`)) return send(res, 404, { error: 'nothing to undo' });
+      const prev = JSON.parse(await fs.readFile(`${channelsFile}.bak`, 'utf8'));
+      await saveSettings(prev);
+      return send(res, 200, prev);
+    }
+    if (a === 'settings' && req.method === 'PUT') {
+      const cfg = await readBody(req);
+      const problems = checkSettings(cfg);
+      if (problems.length) return send(res, 422, { problems });
+      await saveSettings(cfg);
+      return send(res, 200, { ok: true, channels: channels.length });
     }
 
     // ---------- behind the scenes ----------

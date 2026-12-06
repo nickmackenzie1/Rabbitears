@@ -96,7 +96,7 @@ textarea{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);bo
 <div class="row"><button data-cmd="ondemand">ON DEMAND</button></div>
 <div id="msg" class="msg"></div>
 
-<h2>On Demand</h2>
+<h2 id="ondemand">On Demand</h2>
 <div class="make">
   <select id="vod-cat" aria-label="On Demand category" style="max-width:100%;width:100%"></select>
   <input id="vod-q" placeholder="Search everything" style="font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:12px">
@@ -119,6 +119,7 @@ textarea{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);bo
 <h2>Channels</h2>
 <div id="chs" class="chs"></div>
 
+<script src="/nav.js"></script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 let screens = [];

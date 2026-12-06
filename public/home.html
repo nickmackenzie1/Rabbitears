@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Rabbit Ears</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#F2EEE6;--dim:#bdb6ab;--faint:#8a847c;--line:#3a3632;--panel:#1c1a18;--ground:#0b0b0b;--accent:#FF6A1A;--ok:#4cc38a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:32px 16px 60px;display:flex;flex-direction:column;gap:28px}
+.mono{font-family:'VT323',monospace}
+.eyebrow{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--accent)}
+h1{margin:6px 0 0;font-size:40px;font-weight:500}
+h2{margin:0 0 12px;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint);font-weight:400}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.clock{font-size:44px;line-height:1}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;gap:8px;background:var(--panel);padding:20px;color:var(--ink);text-decoration:none;border-top:2px solid transparent;min-height:140px}
+.tile:hover,.tile:focus-visible{border-top-color:var(--accent);outline:none}
+.tile svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tile b{font-size:22px;font-weight:500}
+.tile span{color:var(--dim);font-size:15px}
+.now{border-top:2px solid var(--accent);background:var(--panel);padding:18px 20px;display:flex;flex-direction:column;gap:6px}
+.now .what{font-size:22px;font-weight:500}
+.now .step{color:var(--dim)}
+.tvs{display:flex;flex-direction:column}
+.tv{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid #24211e}
+.tv .n{font-family:'VT323',monospace;font-size:34px;color:var(--accent);min-width:44px}
+.tv .t{font-weight:500}
+.tv .s{color:var(--dim);font-size:15px}
+.tv a{color:var(--accent);font-size:15px}
+.empty{color:var(--faint)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><div class="eyebrow">The House</div><h1>Rabbit Ears</h1></div>
+    <div class="mono clock" id="clock">--:--</div>
+  </header>
+
+  <section class="tiles" aria-label="Go to">
+    <a class="tile" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l4 5 4-5"/><rect x="3" y="8" width="18" height="13" rx="1"/></svg><b>Watch here</b><span>Turn this screen into a TV.</span></a>
+    <a class="tile" href="/remote"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><circle cx="12" cy="8" r="2"/><path d="M10 14h4M10 17h4"/></svg><b>Remote</b><span>Change channels on any TV in the house.</span></a>
+    <a class="tile" href="/remote#ondemand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M10 9l5 3-5 3z"/></svg><b>On Demand</b><span id="lib-count">Pick any programme and play it from the start.</span></a>
+    <a class="tile" href="/status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><b>Behind the Scenes</b><span>What the box is gathering, and every channel’s tapes.</span></a>
+    <a class="tile" href="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><b>Settings</b><span>PIN, bedtime, kids’ channels, every channel’s search.</span></a>
+  </section>
+
+  <section class="now" aria-live="polite">
+    <div class="eyebrow">The box right now</div>
+    <div class="what" id="now-what">Checking…</div>
+    <div class="step" id="now-step"></div>
+  </section>
+
+  <section>
+    <h2>TVs that are on</h2>
+    <div class="tvs" id="tvs"></div>
+  </section>
+</div>
+<script src="/nav.js"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+setInterval(() => ($('clock').textContent = new Date().toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })), 1000);
+
+async function refresh() {
+  const [st, sc] = await Promise.all([
+    fetch('/api/status').then((r) => r.json()).catch(() => null),
+    fetch('/api/screens').then((r) => r.json()).catch(() => null),
+  ]);
+  if (st) {
+    $('now-what').textContent = st.now ? st.now.label : 'Idle: everything’s up to date';
+    $('now-step').textContent = st.now ? st.now.step + (st.now.total ? ` · ${st.now.done} of ${st.now.total}` : '') : `${st.library} programmes ready across ${st.channels.length} channels.`;
+    $('lib-count').textContent = `${st.library} programmes, ready to play from the start.`;
+  }
+  const tvs = (sc?.screens || []).filter((s) => s.online);
+  $('tvs').innerHTML = tvs.length
+    ? tvs.map((t) => {
+        const s = t.state || {};
+        return `<div class="tv"><div class="n">${s.power && s.channel ? esc(s.channel.num) : '--'}</div>
+          <div><div class="t">${esc(t.name)}</div><div class="s">${s.power ? esc(s.showing || s.channel?.name || '') : 'Off'}</div></div>
+          <a href="/remote">Remote</a></div>`;
+      }).join('')
+    : '<div class="empty">No TVs on right now. Open “Watch here” on a TV, or start Rabbit Ears from Steam.</div>';
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

@@ -242,3 +242,6 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 
 .vod-item { position: relative; padding-left: 150px; min-height: 96px; }
 .vod-item .th { position: absolute; left: 14px; top: 12px; width: 120px; height: 72px; object-fit: cover; background: #121110; }
+.vod-item .th.poster { width: 64px; height: 96px; left: 42px; top: 10px; }
+.vod-item.focus { min-height: 118px; }
+.vod-item .b .about { display: block; margin-top: 6px; font-size: 15px; color: var(--faint); }

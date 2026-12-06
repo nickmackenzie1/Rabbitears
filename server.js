@@ -18,6 +18,7 @@ import { openDb, importJson } from './lib/db.js';
 import { createJobs } from './lib/jobs.js';
 import { archiveStats } from './lib/archive.js';
 import { iconSvg } from './lib/icons.js';
+import { lookup as tmdbLookup, networkLogoUrl } from './lib/tmdb.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8790);
@@ -650,6 +651,7 @@ async function saveSettings(cfg) {
   // Anything whose search changed gathers again; the rest just rebuild from the cache.
   for (const ch of channels) ensure(ch);
   loadSignoffs();
+  enrichLibrary();
 }
 
 // ---------- behind the scenes ----------
@@ -696,6 +698,10 @@ function vodItem(i) {
     title: i.title,
     blurb: i.blurb || '',
     thumb: i.itemId ? `https://archive.org/services/img/${encodeURIComponent(i.itemId)}` : null,
+    ...(() => {
+      const e = db.enrich.get(i.url);
+      return e?.tmdbId ? { poster: e.poster, about: e.overview, tmdb: { name: e.name, year: e.year } } : {};
+    })(),
     year: i.year || null,
     duration: i.duration || 0,
     channel: ch ? { id: ch.id, num: String(ch.num).padStart(2, '0'), name: ch.name } : null,
@@ -718,6 +724,38 @@ function onDemandMenu(profile) {
   }
   return { categories: cats };
 }
+
+// ---------- TMDB ----------
+const tmdbKey = () => process.env.TMDB_KEY || config.tmdb?.apiKey || '';
+let enriching = false;
+// Match library programmes to TMDB for posters and plot summaries, a batch at a time.
+async function enrichLibrary() {
+  const key = tmdbKey();
+  if (!key || enriching) return;
+  const todo = db.enrich.missing(300);
+  if (!todo.length) return;
+  enriching = true;
+  try {
+    await jobs.run('tmdb', 'TMDB: posters and plot summaries', {}, async (job) => {
+      let found = 0;
+      for (const [i, t] of todo.entries()) {
+        job.step('Matching programmes on TMDB', i, todo.length);
+        try {
+          const m = await tmdbLookup(t.title, t.year, key);
+          db.enrich.set(t.url, m || {});
+          if (m) found++;
+        } catch (err) {
+          if (/401/.test(err.message)) throw new Error('TMDB rejected the API key');
+        }
+        await new Promise((r) => setTimeout(r, 150)); // stay well under TMDB's rate limit
+      }
+      return `Matched ${found} of ${todo.length} programmes`;
+    });
+  } catch {}
+  enriching = false;
+  if (db.enrich.missing(1).length) setTimeout(enrichLibrary, 5000); // more to do
+}
+setInterval(enrichLibrary, 6 * 3600e3);
 
 // ---------- your own logos ----------
 // A channel's "logo" can be an image URL you've picked; it's downloaded once
@@ -1058,6 +1096,12 @@ const server = http.createServer(async (req, res) => {
       const id = b.replace(/\.svg$/, '');
       const ch = channels.find((x) => x.id === id);
       if (!ch) return send(res, 404, { error: 'no such channel' });
+      if (!ch.logo && ch.tmdbNetwork && tmdbKey()) {
+        try {
+          const u = await networkLogoUrl(ch.tmdbNetwork, tmdbKey());
+          if (u) ch.logo = u;
+        } catch {}
+      }
       if (ch.logo && /^https?:\/\//.test(ch.logo)) await fetchLogo(ch).catch((err) => console.warn(`[logo] ${ch.id}: ${err.message}`));
       for (const ext of ['svg', 'png', 'webp', 'jpg']) {
         const f = path.join(DATA, 'logos', `${id}.${ext}`);
@@ -1245,5 +1289,6 @@ server.listen(PORT, () => {
     for (const ch of order) await ensure(ch, { job: queued.get(ch.id) });
     await loadSignoffs();
     jobs.trim();
+    enrichLibrary();
   })();
 });

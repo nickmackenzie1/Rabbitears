@@ -79,6 +79,12 @@ button.danger{border-color:var(--bad);color:var(--bad)}
   </section>
 
   <section>
+    <h2>TMDB</h2>
+    <p class="hint">Free key from themoviedb.org (Settings → API). Adds posters and plot summaries in On Demand, and network logos for channels with a TMDB network number.</p>
+    <label class="f">API key or read access token <input id="tmdb" type="password" autocomplete="off"></label>
+  </section>
+
+  <section>
     <h2>Weather alerts</h2>
     <label class="c"><input id="alerts-on" type="checkbox"> Show Environment Canada warnings as a crawl</label>
     <div class="row">
@@ -178,6 +184,7 @@ function channelCard(c) {
       <label class="f">Mark shape <select data-k="shape">${SHAPES.map((x) => `<option ${(c.icon?.shape || '') === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="" ${!c.icon?.shape ? 'selected' : ''}>automatic</option></select></label>
       <label class="f">Mark colour <input data-k="color" type="color" value="${esc(c.icon?.color || '#ff6a1a')}"></label>
       <label class="f">Your own logo (image address) <input data-k="logo" type="url" value="${esc(c.logo || '')}"></label>
+      <label class="f">TMDB network number (for its logo) <input data-k="tmdbNetwork" type="number" min="1" value="${esc(c.tmdbNetwork || '')}"></label>
     </div>
     <label class="c"><input data-k="bug" type="checkbox" ${c.bug !== false ? 'checked' : ''}> Show the station bug in the corner</label>
     ${c.custom || !c.id ? '<div><button class="danger" data-k="delete">REMOVE THIS CHANNEL</button></div>' : ''}
@@ -192,7 +199,7 @@ function channelCard(c) {
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (k === 'enabled') v ? delete c.enabled : (c.enabled = false);
     else if (k === 'num') c.num = Number(v);
-    else if (['minMinutes', 'rows', 'lat', 'lon'].includes(k)) set(k, v === '' ? '' : Number(v));
+    else if (['minMinutes', 'rows', 'lat', 'lon', 'tmdbNetwork'].includes(k)) set(k, v === '' ? '' : Number(v));
     else if (k === 'slots') v ? (c.slotMinutes = 30) : delete c.slotMinutes;
     else if (k === 'ai') v ? delete c.ai : (c.ai = false);
     else if (k === 'bug') v ? delete c.bug : (c.bug = false);
@@ -230,6 +237,7 @@ function renderAll() {
   const kids = profile('kids');
   if (kids) checks('kids-channels', kids.channels || [], (ids) => (kids.channels = ids), (c) => c.type !== 'ondemand');
   else $('kids-channels').innerHTML = '<p class="note">No Kids profile in the settings.</p>';
+  $('tmdb').value = cfg.tmdb?.apiKey || '';
   $('alerts-on').checked = cfg.alerts?.enabled !== false;
   $('alerts-every').value = cfg.alerts?.everyMinutes ?? 15;
   $('alerts-feed').value = cfg.alerts?.feed || '';
@@ -260,6 +268,10 @@ for (const [id, k] of [['bed-start', 'start'], ['bed-end', 'end']]) {
     touch();
   });
 }
+$('tmdb').addEventListener('input', (e) => {
+  (cfg.tmdb ||= {}).apiKey = e.target.value.trim();
+  touch();
+});
 $('alerts-on').addEventListener('change', (e) => {
   (cfg.alerts ||= {}).enabled = e.target.checked;
   touch();

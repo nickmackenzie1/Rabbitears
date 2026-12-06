@@ -43,9 +43,11 @@ channel is a good candidate if it's slow).
 
 | Ch | Channel | What's special |
 | --- | --- | --- |
+| 01 | Cable Guide | every channel's now and next, scrolling, with a live preview of a different channel each minute |
 | 02 | This Day in TV | only tapes recorded on today's date in past years (widens to the week on quiet days); rebuilds at midnight |
 | 03 | Saturday Morning '90s | ad breaks between tapes |
 | 05 | YTV | |
+| 06 | Channel 6 Local | a real weekly schedule built from the other channels: cartoons Saturday mornings and weekday mornings, after-school shows, news at six, TGIF on Fridays, Sunday night animation, a movie at nine, late night at eleven |
 | 07 | MuchMusic | |
 | 09 | SNICK & TGIF | |
 | 11 | News '90s | |
@@ -94,6 +96,30 @@ guide shows "Off the air". Defaults: 7:30 pm – 6:30 am on the kids' channels.
 ```json
 "bedtime": { "start": "19:30", "end": "06:30", "channels": ["saturday-90s", "ytv"], "signoffQuery": "..." }
 ```
+
+## Channel 6: a weekly schedule
+
+A `"type": "station"` channel is made of blocks. Each block borrows tapes
+(and ads) from other channels, runs on certain days and hours, and opens
+with a fresh programme on the hour or half hour, different each day.
+Earlier blocks win where they overlap, and a block with no times fills
+the gaps. Shows are cut off when the next block starts, like real TV.
+
+```json
+{ "id": "local-6", "num": 6, "type": "station", "name": "Channel 6 Local", "blocks": [
+  { "name": "Saturday Morning Cartoons", "days": ["sat"], "start": "07:00", "end": "12:00", "from": ["saturday-90s"] },
+  { "name": "Six O'Clock News", "start": "18:00", "end": "19:00", "from": ["news-90s"] },
+  { "name": "Daytime", "from": ["much", "born-89"] }
+] }
+```
+
+## Weather alerts
+
+When Environment Canada has a watch or warning in effect for the area, a red
+crawl runs across the top of whatever's on: when it's first issued, and
+again every 15 minutes while it lasts. It reads the Kingston feed by
+default; point `alerts.feed` at another `weather.gc.ca/rss/weather/…` feed,
+or set `"alerts": { "enabled": false }`.
 
 ## Profiles
 
@@ -175,7 +201,7 @@ re-gathers one channel.
 
 - `GET /api/channels?profile=` · `GET /api/channels/:id/now` · `GET /api/guide?from=&to=&profile=`
 - `POST /api/channels/:id/refresh` · `POST /api/reload`
-- `GET /api/weather/:id`
+- `GET /api/weather/:id` · `GET /api/alerts`
 - `GET /api/tapes` · `POST /api/tapes {channelId}` · `DELETE /api/tapes/:id`
 - `GET /api/profiles` · `POST /api/profiles/:id/unlock {pin}`
 - `GET /api/screens` · `POST /api/screens/:id/command {cmd, arg}`

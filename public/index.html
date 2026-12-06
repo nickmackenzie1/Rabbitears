@@ -45,6 +45,20 @@
     <footer class="wx-ticker"><div id="wx-ticker" class="mono"></div></footer>
   </section>
 
+  <!-- Cable guide channel: preview on top, scrolling listings below -->
+  <section id="cableguide" class="cableguide" hidden>
+    <div class="cg-top">
+      <div class="cg-side">
+        <div class="eyebrow">Cable Guide</div>
+        <div id="cg-clock" class="mono cg-clock">--:--</div>
+        <div id="cg-preview-label" class="cg-label"></div>
+      </div>
+      <div class="cg-screen"></div>
+      <div class="cg-side cg-right"><div class="dim">Preview changes every minute</div></div>
+    </div>
+    <div class="cg-listings"><div id="cg-list" class="cg-list"></div></div>
+  </section>
+
   <canvas id="static" class="static" width="192" height="108" aria-hidden="true"></canvas>
   <div id="crt" class="crt-overlay" aria-hidden="true"><div class="track"></div></div>
 
@@ -53,6 +67,7 @@
     <div id="nosignal-msg" class="nosignal-msg"></div>
   </div>
 
+  <div id="crawl" class="crawl" hidden><div class="crawl-tag">WEATHER ALERT</div><div class="crawl-track"><div id="crawl-text" class="crawl-text"></div></div></div>
   <div id="vcr" class="vcr mono" hidden></div>
   <div id="toast" class="toast fade"></div>
 

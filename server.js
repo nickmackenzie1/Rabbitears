@@ -10,6 +10,8 @@ import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js'
 import { aiInfo, aiAvailable, curateTapes } from './lib/ai.js';
 import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, offAirWindows } from './lib/clock.js';
 import { getForecast } from './lib/weather.js';
+import { stationAt } from './lib/station.js';
+import { getAlerts } from './lib/alerts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8790);
@@ -39,7 +41,7 @@ async function loadChannels() {
   const parsed = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
   config = Array.isArray(parsed) ? { channels: parsed } : parsed;
   channels = (config.channels || [])
-    .filter((c) => c && c.id && (c.query || c.type === 'weather' || c.type === 'tapes'))
+    .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
     .sort((a, b) => Number(a.num) - Number(b.num));
   try {
     myTapes = JSON.parse(await fs.readFile(tapesFile, 'utf8'));
@@ -164,9 +166,35 @@ function buildTapesChannel(ch) {
   return pl;
 }
 
+// A station borrows tapes (and ads) from the channels each block names.
+async function buildStationChannel(ch) {
+  const blocks = [];
+  for (const [b, block] of ch.blocks.entries()) {
+    const tapes = [];
+    const ads = [];
+    const seen = new Set();
+    for (const id of block.from || []) {
+      const src = channels.find((c) => c.id === id);
+      if (!src || src.type) continue; // only plain Archive channels
+      const spl = playlists.get(id) || (await ensure(src));
+      for (const e of spl?.entries || []) {
+        if (seen.has(e.url)) continue;
+        seen.add(e.url);
+        if (e.kind === 'tape') tapes.push(e);
+        else if (e.kind === 'break') ads.push(e);
+      }
+    }
+    blocks.push(buildPlaylist(`${ch.id}:${b}`, tapes, ads, { slotMinutes: block.slotMinutes ?? 30 }));
+  }
+  console.log(`[rabbitears] ${ch.name}: ${blocks.filter((x) => x.entries.length).length}/${blocks.length} blocks ready`);
+  return { channelId: ch.id, station: true, blocks, entries: [], length: 0, builtFor: today() };
+}
+
 async function buildChannel(ch, { force = false } = {}) {
   let pl;
-  if (ch.type === 'weather') pl = await buildWeatherChannel(ch, force);
+  if (ch.type === 'station') pl = await buildStationChannel(ch);
+  else if (ch.type === 'cableguide') pl = { channelId: ch.id, entries: [], length: 0, builtFor: today() };
+  else if (ch.type === 'weather') pl = await buildWeatherChannel(ch, force);
   else if (ch.type === 'tapes') pl = buildTapesChannel(ch);
   else pl = await buildArchiveChannel(ch, force);
   playlists.set(ch.id, pl);
@@ -208,7 +236,7 @@ setInterval(() => {
   const d = today();
   for (const ch of channels) {
     const pl = playlists.get(ch.id);
-    if (pl && pl.builtFor !== d && (hasDailyQuery(ch.query) || ch.type === 'weather')) ensure(ch);
+    if (pl && pl.builtFor !== d && (hasDailyQuery(ch.query) || ch.type === 'weather' || ch.type === 'station')) ensure(ch);
   }
 }, 10 * 60e3);
 
@@ -222,9 +250,9 @@ function publicChannel(ch) {
     name: ch.name,
     blurb: ch.blurb || '',
     type: ch.type || 'archive',
-    ready: ch.type === 'weather' || ch.type === 'tapes' || (!!pl && pl.entries.length > 0),
+    ready: ['weather', 'tapes', 'cableguide'].includes(ch.type) || (pl?.station ? pl.blocks.some((x) => x.entries.length) : !!pl && pl.entries.length > 0),
     building: building.has(ch.id),
-    tapes: pl ? pl.entries.filter((e) => e.kind === 'tape').length : 0,
+    tapes: pl ? (pl.station ? pl.blocks : [pl]).reduce((n, x) => n + x.entries.filter((e) => e.kind === 'tape').length, 0) : 0,
     bedtime: onBedtime(ch),
     hours: ch.hours || null,
   };
@@ -244,8 +272,23 @@ function slim(e) {
 }
 
 // The current state of one channel at `now`: what a TV should be showing.
-function nowOn(ch, now = Date.now()) {
+const hasPicture = (ch) => !ch.type || ch.type === 'station';
+
+function stationNow(ch, now) {
+  const pl = playlists.get(ch.id);
+  return pl?.station ? stationAt(ch.blocks, pl.blocks, now) : null;
+}
+
+function nowOn(ch, now = Date.now(), profile = '') {
   const base = { serverTime: now, channel: publicChannel(ch) };
+
+  // Cable guide: a listing plus a rotating preview of another channel.
+  if (ch.type === 'cableguide') {
+    const candidates = channels.filter((c) => c.id !== ch.id && hasPicture(c) && channelVisible(c, profile, now) && publicChannel(c).ready && !offWindow(c, now));
+    const slot = Math.floor(now / 60e3);
+    const pick = candidates.length ? candidates[slot % candidates.length] : null;
+    return { ...base, mode: 'cableguide', showing: 'Cable Guide', current: null, preview: pick ? pick.id : null, previewUntil: (slot + 1) * 60e3 };
+  }
 
   {
     const w = offWindow(ch, now);
@@ -264,6 +307,39 @@ function nowOn(ch, now = Date.now()) {
       }
       return { ...base, mode: 'offair', showing: 'Off the air', offAirUntil: w.endMs, current: null };
     }
+  }
+
+  if (ch.type === 'station') {
+    const x = stationNow(ch, now);
+    if (!x) {
+      ensure(ch);
+      return { ...base, mode: 'building', current: null, showing: '' };
+    }
+    const next = [];
+    let nextUp = null;
+    for (let t = x.endMs, guard = 0; next.length < 3 && guard < 40 && t < now + 6 * 3600e3; guard++) {
+      const y = stationNow(ch, t);
+      if (!y) break;
+      if (!nextUp) nextUp = y;
+      if (y.entry.kind === 'tape') next.push({ kind: 'tape', title: y.entry.title, blurb: y.entry.blurb || '', startMs: y.startMs, endMs: y.endMs });
+      t = y.endMs;
+    }
+    const e = x.entry;
+    const cur = { ...slim({ ...e, startMs: x.startMs, endMs: x.endMs }), url: e.url, offset: (now - x.startMs) / 1000 };
+    // The card before a block change should name what the new block opens with.
+    if (e.kind === 'upnext' && nextUp?.entry.kind === 'tape') {
+      cur.nextTitle = nextUp.entry.title;
+      cur.nextBlurb = nextUp.entry.blurb || '';
+    }
+    return {
+      ...base,
+      mode: 'tv',
+      block: x.name,
+      current: cur,
+      showing: e.kind === 'upnext' ? cur.nextTitle : e.kind === 'tape' ? e.title : x.name || e.title,
+      showingBlurb: e.kind === 'upnext' ? cur.nextBlurb : e.blurb || '',
+      next,
+    };
   }
 
   if (ch.type === 'weather') {
@@ -303,9 +379,20 @@ function nowOn(ch, now = Date.now()) {
 // bedtime windows cut out as "Off the air".
 function guideSlots(ch, from, to) {
   if (ch.type === 'weather') return [{ kind: 'weather', title: `${ch.place || 'Local'} Forecast`, startMs: from, endMs: to }];
+  if (ch.type === 'cableguide') return [{ kind: 'guide', title: 'Listings and previews', startMs: from, endMs: to }];
   const pl = playlists.get(ch.id);
+  let list = pl && pl.entries.length ? airings(pl, from, to) : [];
+  if (pl?.station) {
+    list = [];
+    for (let t = from, guard = 0; t < to && guard < 200; guard++) {
+      const x = stationAt(ch.blocks, pl.blocks, t);
+      if (!x) break;
+      list.push({ ...x.entry, startMs: x.startMs, endMs: x.endMs });
+      t = Math.max(x.endMs, t + 1000);
+    }
+  }
   const slots = [];
-  for (const a of pl && pl.entries.length ? airings(pl, from, to) : []) {
+  for (const a of list) {
     const last = slots[slots.length - 1];
     if ((a.kind === 'break' || a.kind === 'upnext') && last) last.endMs = a.endMs;
     else if (a.kind === 'upnext') slots.push({ ...slim(a), title: `Coming up: ${a.nextTitle}`, blurb: a.nextBlurb || '' });
@@ -451,7 +538,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 202, { ok: true });
       }
       if (c === 'now') {
-        const n = nowOn(ch);
+        const n = nowOn(ch, Date.now(), profile);
         return send(res, n.mode === 'building' ? 503 : 200, n);
       }
     }
@@ -486,10 +573,14 @@ const server = http.createServer(async (req, res) => {
         const { channelId } = await readBody(req);
         const ch = channels.find((x) => x.id === channelId);
         const pl = ch && playlists.get(ch.id);
-        if (!pl || !pl.entries.length || ch.type === 'weather') return send(res, 400, { error: 'nothing to tape' });
-        const at = locate(pl, Date.now());
-        const tape =
-          at.entry.kind === 'tape' ? at.entry : [...pl.entries.slice(0, at.index + 1)].reverse().find((e) => e.kind === 'tape');
+        let tape = null;
+        if (ch?.type === 'station') {
+          const x = stationNow(ch, Date.now());
+          tape = x?.entry.kind === 'tape' ? x.entry : null;
+        } else if (pl && pl.entries.length && ch.type !== 'weather') {
+          const at = locate(pl, Date.now());
+          tape = at.entry.kind === 'tape' ? at.entry : [...pl.entries.slice(0, at.index + 1)].reverse().find((e) => e.kind === 'tape');
+        }
         if (!tape) return send(res, 400, { error: 'nothing to tape' });
         if (!myTapes.some((t) => t.url === tape.url)) {
           myTapes.unshift({ id: tape.id, title: tape.title, blurb: tape.blurb || '', url: tape.url, duration: tape.duration, from: ch.name, tapedAt: Date.now() });
@@ -501,6 +592,18 @@ const server = http.createServer(async (req, res) => {
         myTapes = myTapes.filter((t) => t.id !== b);
         await saveTapes();
         return send(res, 200, { ok: true });
+      }
+    }
+
+    // Environment Canada watches and warnings, for the crawl.
+    if (a === 'alerts') {
+      const wx = channels.find((x) => x.type === 'weather');
+      const feed = config.alerts?.feed ?? (wx ? `https://weather.gc.ca/rss/weather/${wx.lat}_${wx.lon}_e.xml` : null);
+      try {
+        const everyMinutes = config.alerts?.everyMinutes ?? 15;
+        return send(res, 200, { everyMinutes, alerts: config.alerts?.enabled === false ? [] : await getAlerts(feed) });
+      } catch (err) {
+        return send(res, 200, { alerts: [], error: err.message });
       }
     }
 
@@ -576,7 +679,8 @@ server.listen(PORT, () => {
   console.log(`[rabbitears] on air at http://localhost:${PORT} with ${channels.length} channels`);
   // Warm channels in the background, one after another, to go easy on the Archive.
   (async () => {
-    const order = [...channels].sort((x, y) => Number(channelVisible(y, '')) - Number(channelVisible(x, '')));
+    const rank = (c) => (c.type === 'station' ? 2 : channelVisible(c, '') ? 0 : 1);
+    const order = [...channels].sort((x, y) => rank(x) - rank(y));
     for (const ch of order) await ensure(ch);
     await loadSignoffs();
   })();

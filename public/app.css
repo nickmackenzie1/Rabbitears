@@ -153,3 +153,30 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 
 /* guide additions */
 .slot.offair { background: transparent; color: var(--faint); border: 1px dashed #3a3632; }
+
+/* ---------- cable guide channel ---------- */
+.cableguide { position: absolute; inset: 0; background: #0b0b0b; display: flex; flex-direction: column; }
+.cg-top { height: 50%; display: grid; grid-template-columns: 1fr minmax(0, 88vh) 1fr; border-bottom: 2px solid var(--accent); }
+.cg-screen { background: #000; }
+.cg-side { padding: 4vh 2.5vw; display: flex; flex-direction: column; gap: 10px; }
+.cg-right { justify-content: flex-end; align-items: flex-end; text-align: right; font-size: 14px; }
+.cg-clock { font-size: 56px; line-height: 1; }
+.cg-label { font-size: 18px; color: var(--dim); }
+.cg-label b { display: block; font-family: var(--mono); font-size: 48px; color: var(--accent); font-weight: 400; }
+.cg-listings { flex: 1; overflow: hidden; position: relative; }
+.cg-list { position: absolute; left: 0; right: 0; animation: cgscroll var(--cg-time, 60s) linear infinite; }
+@keyframes cgscroll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.cg-row { display: grid; grid-template-columns: 120px 1fr 1fr; gap: 24px; align-items: center; height: 64px; padding: 0 4.4vw; border-bottom: 1px solid #24211e; font-size: 22px; }
+.cg-row:nth-child(even) { background: #121110; }
+.cg-row .n { font-family: var(--mono); font-size: 36px; color: var(--accent); }
+.cg-row .n small { font-size: 22px; color: var(--dim); margin-left: 8px; }
+.cg-row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cg-row .nx { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cg-row .nx .mono { color: var(--dim); font-size: 26px; margin-right: 10px; }
+.tv.cg video { top: 0; height: 50%; left: 50%; width: min(88vh, 100vw); transform: translateX(-50%); visibility: visible !important; }
+
+/* ---------- weather alert crawl ---------- */
+.crawl { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; background: #b3121f; color: #fff; z-index: 5; }
+.crawl-tag { flex: none; display: flex; align-items: center; padding: 0 20px; background: #000; color: #ffd24a; font-weight: 700; letter-spacing: .15em; font-size: 16px; }
+.crawl-track { flex: 1; overflow: hidden; display: flex; align-items: center; }
+.crawl-text { white-space: nowrap; font-size: 26px; font-weight: 500; padding-left: 100%; animation: ticker var(--crawl-time, 45s) linear 2; }

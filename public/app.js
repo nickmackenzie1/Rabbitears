@@ -146,7 +146,7 @@ function showInfo(ms = 7000) {
 function renderInfo() {
   const ch = current();
   const n = state.now;
-  $('info-channel').textContent = ch ? ch.name : '';
+  $('info-channel').textContent = ch ? ch.name + (n?.block ? ` · ${n.block}` : '') : '';
   const set = (title, sub, pct, left, next) => {
     $('info-title').textContent = title || '';
     $('info-sub').textContent = sub || '';
@@ -157,6 +157,7 @@ function renderInfo() {
   if (!n) return set(ch?.blurb);
   const t = serverNow();
   if (n.mode === 'offair') return set('Off the air', `Back on at ${fmtClock(n.offAirUntil)}`);
+  if (n.mode === 'cableguide') return set('Cable Guide', 'Listings for every channel, with a preview up top.');
   if (n.mode === 'weather') return set(n.showing, n.current ? `Music · ${n.current.title}` : ch?.blurb);
   if (n.mode === 'empty') return set('Nothing taped yet', 'Press R (or Y on a controller) on any channel to tape what’s on.');
   if (!n.current) return set(ch?.blurb);
@@ -181,6 +182,7 @@ setInterval(() => {
   $('clock').textContent = c;
   $('guide-clock').textContent = c;
   $('wx-clock').textContent = c;
+  $('cg-clock').textContent = c;
   if ($('info').classList.contains('show')) renderInfo();
   renderVcr();
   if (!$('upnext').hidden) renderUpNext();
@@ -195,6 +197,9 @@ function hideLayers() {
   $('upnext').hidden = true;
   $('offair').hidden = true;
   $('weather').hidden = true;
+  $('cableguide').hidden = true;
+  tvEl.classList.remove('cg');
+  clearTimeout(timers.end);
   stopWeather();
   toneOff();
   clearTimeout(timers.mode);
@@ -287,9 +292,82 @@ function stopWeather() {
   wxTimer = null;
 }
 
+// ---------- cable guide channel ----------
+async function startCableGuide(now, seq) {
+  $('cableguide').hidden = false;
+  tvEl.classList.add('cg');
+  const t = serverNow();
+  const q = state.profile ? `&profile=${encodeURIComponent(state.profile)}` : '';
+  const [{ body: guide }, preview] = await Promise.all([
+    api(`/api/guide?from=${t}&to=${t + 3 * 3600e3}${q}`).catch(() => ({ body: { rows: [] } })),
+    now.preview ? api(`/api/channels/${encodeURIComponent(now.preview)}/now${profileQuery()}`).catch(() => null) : null,
+  ]);
+  if (seq !== state.tuneSeq) return;
+
+  const rows = (guide.rows || []).filter((r) => r.type !== 'cableguide');
+  const html = rows
+    .map((r) => {
+      const cur = r.slots.find((s) => s.startMs <= t && s.endMs > t);
+      const nxt = r.slots.find((s) => s.startMs > t);
+      const title = cur ? cur.title : r.type === 'tapes' ? 'Nothing taped yet' : r.name;
+      return `<div class="cg-row"><div class="n">${esc(r.num)}<small>${esc(r.call)}</small></div><div class="t">${esc(title)}</div>
+        <div class="nx">${cur?.kind === 'offair' ? `Back on at <span class="mono">${fmtClock(cur.endMs)}</span>` : nxt ? `<span class="mono">${fmtClock(nxt.startMs)}</span>${esc(nxt.title)}` : ''}</div></div>`;
+    })
+    .join('');
+  const list = $('cg-list');
+  list.innerHTML = html + html; // twice, so the scroll loops seamlessly
+  list.style.setProperty('--cg-time', `${Math.max(20, rows.length * 4)}s`);
+  $('cg-clock').textContent = fmtClock(t);
+
+  const p = preview?.body;
+  if (p?.channel) {
+    $('cg-preview-label').innerHTML = `<b>${esc(p.channel.num)}</b>${esc(p.channel.name)}<br>${esc(p.showing || '')}`;
+    const cur = p.current;
+    if (p.mode === 'tv' && cur?.url && cur.kind !== 'upnext') playAt(cur, seq, { endTimer: false });
+  } else {
+    $('cg-preview-label').textContent = '';
+  }
+  retuneAt(now.previewUntil, seq);
+}
+
+// ---------- weather alert crawl ----------
+let alertKey = '';
+let lastCrawl = 0;
+async function pollAlerts() {
+  if (!state.power) return;
+  const { body } = await api('/api/alerts').catch(() => ({ body: {} }));
+  const list = body.alerts || [];
+  const key = list.map((a) => a.title).join('|');
+  const every = (body.everyMinutes ?? 15) * 60e3;
+  if (list.length && (key !== alertKey || Date.now() - lastCrawl > every)) runCrawl(list);
+  alertKey = key;
+}
+function runCrawl(list) {
+  const text = list.map((a) => `${a.title}${a.summary ? ` — ${a.summary}` : ''}`).join('     ◆     ');
+  const el = $('crawl-text');
+  el.textContent = text;
+  const secs = Math.max(20, Math.round(text.length * 0.13));
+  el.style.setProperty('--crawl-time', `${secs}s`);
+  el.style.animation = 'none';
+  void el.offsetWidth; // restart the animation
+  el.style.animation = '';
+  $('crawl').hidden = false;
+  lastCrawl = Date.now();
+  clearTimeout(timers.crawl);
+  timers.crawl = setTimeout(() => ($('crawl').hidden = true), secs * 2 * 1000 + 500);
+}
+setInterval(pollAlerts, 60e3);
+
 // ---------- tuning ----------
-function playAt(cur, seq, { music = false } = {}) {
+function playAt(cur, seq, { music = false, endTimer = true } = {}) {
   video.src = cur.url;
+  // Stations cut programmes at block changes, so don't rely on the file ending.
+  clearTimeout(timers.end);
+  if (endTimer && cur.endMs) {
+    timers.end = setTimeout(() => {
+      if (seq === state.tuneSeq && !state.shifted) tune(state.index, { quiet: true });
+    }, Math.max(1000, cur.endMs - serverNow() + 400));
+  }
   video.style.visibility = music ? 'hidden' : 'visible';
   video.addEventListener(
     'loadedmetadata',
@@ -337,7 +415,7 @@ async function tune(index, { quiet = false } = {}) {
 
   let res;
   try {
-    res = await api(`/api/channels/${encodeURIComponent(ch.id)}/now`);
+    res = await api(`/api/channels/${encodeURIComponent(ch.id)}/now${profileQuery()}`);
   } catch {
     res = { status: 0, body: {} };
   }
@@ -371,6 +449,9 @@ async function tune(index, { quiet = false } = {}) {
   } else if (now.mode === 'empty') {
     staticOn();
     noSignal('No tapes yet · press R to tape what’s on any channel');
+  } else if (now.mode === 'cableguide') {
+    staticOff();
+    await startCableGuide(now, seq);
   } else if (now.mode === 'weather') {
     staticOff();
     await startWeather(ch);
@@ -398,7 +479,7 @@ video.addEventListener('ended', () => {
 video.addEventListener('error', () => {
   if (!video.getAttribute('src')) return;
   const seq = state.tuneSeq;
-  if (state.now?.mode === 'weather') {
+  if (state.now?.mode === 'weather' || state.now?.mode === 'cableguide') {
     // Music is a nice-to-have: stay on the forecast and try the next track later.
     const end = state.now.current?.endMs ?? serverNow() + 60e3;
     video.removeAttribute('src');
@@ -644,6 +725,8 @@ async function powerOn(profileId = state.profile) {
   const i = state.channels.findIndex((c) => c.id === store.get('channel'));
   state.index = i >= 0 ? i : 0;
   tune(state.index);
+  alertKey = '';
+  setTimeout(pollAlerts, 4000);
 }
 function powerOff() {
   if (!state.power) return;

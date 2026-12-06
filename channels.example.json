@@ -10,6 +10,10 @@
     ],
     "signoffQuery": "(\"sign off\" OR \"sign-off\" OR signoff OR \"station closedown\") AND (tv OR station OR anthem)"
   },
+  "alerts": {
+    "feed": "https://weather.gc.ca/rss/weather/44.236_-76.501_e.xml",
+    "everyMinutes": 15
+  },
   "profiles": [
     {
       "id": "family",
@@ -24,11 +28,20 @@
         "ytv",
         "snick-tgif",
         "christmas",
-        "weather"
+        "weather",
+        "cable-guide"
       ]
     }
   ],
   "channels": [
+    {
+      "id": "cable-guide",
+      "num": 1,
+      "call": "GUIDE",
+      "name": "Cable Guide",
+      "type": "cableguide",
+      "blurb": "What's on every channel, scrolling, with a preview up top."
+    },
     {
       "id": "this-day",
       "num": 2,
@@ -65,6 +78,113 @@
         "seconds": 60,
         "maxSeconds": 120
       }
+    },
+    {
+      "id": "local-6",
+      "num": 6,
+      "call": "LOCAL",
+      "name": "Channel 6 Local",
+      "type": "station",
+      "blurb": "A whole week of real TV: cartoons in the morning, news at six, movies at nine, late night after eleven.",
+      "blocks": [
+        {
+          "name": "Saturday Morning Cartoons",
+          "days": [
+            "sat"
+          ],
+          "start": "07:00",
+          "end": "12:00",
+          "from": [
+            "saturday-90s"
+          ]
+        },
+        {
+          "name": "Sunday Night Animation",
+          "days": [
+            "sun"
+          ],
+          "start": "19:00",
+          "end": "21:00",
+          "from": [
+            "sunday-toons"
+          ]
+        },
+        {
+          "name": "TGIF",
+          "days": [
+            "fri"
+          ],
+          "start": "20:00",
+          "end": "22:00",
+          "from": [
+            "snick-tgif"
+          ]
+        },
+        {
+          "name": "Morning Cartoons",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "07:00",
+          "end": "08:30",
+          "from": [
+            "ytv",
+            "saturday-90s"
+          ]
+        },
+        {
+          "name": "After School",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "15:30",
+          "end": "18:00",
+          "from": [
+            "ytv",
+            "snick-tgif"
+          ]
+        },
+        {
+          "name": "Six O'Clock News",
+          "start": "18:00",
+          "end": "19:00",
+          "from": [
+            "news-90s"
+          ]
+        },
+        {
+          "name": "Movie of the Week",
+          "start": "21:00",
+          "end": "23:00",
+          "from": [
+            "movie-night"
+          ]
+        },
+        {
+          "name": "Late Night",
+          "start": "23:00",
+          "end": "02:00",
+          "from": [
+            "after-dark"
+          ]
+        },
+        {
+          "name": "Daytime",
+          "from": [
+            "much",
+            "born-89",
+            "this-day"
+          ]
+        }
+      ]
     },
     {
       "id": "much",

@@ -161,6 +161,12 @@ function renderInfo() {
     $('info-left').textContent = left || '';
     $('info-next').textContent = next || '';
   };
+  if (state.vod) {
+    const v = state.vod;
+    $('info-channel').textContent = `On Demand${v.channel ? ` · ${v.channel.name}` : ''}`;
+    const d = video.duration || v.duration || 0;
+    return set(v.title, v.blurb, d ? (video.currentTime / d) * 100 : 0, d ? `${fmtLeft(d - video.currentTime)} LEFT` : '', 'BACK returns to On Demand');
+  }
   if (!n) return set(ch?.blurb);
   const t = serverNow();
   if (n.mode === 'offair') return set('Off the air', `Back on at ${fmtClock(n.offAirUntil)}`);
@@ -190,6 +196,7 @@ setInterval(() => {
   $('guide-clock').textContent = c;
   $('wx-clock').textContent = c;
   $('cg-clock').textContent = c;
+  $('vod-clock').textContent = c;
   if ($('info').classList.contains('show')) renderInfo();
   renderVcr();
   if (!$('upnext').hidden) renderUpNext();
@@ -496,6 +503,7 @@ async function tune(index, { quiet = false } = {}) {
   state.shifted = false;
   const seq = ++state.tuneSeq;
   const ch = current();
+  if (ch.type === 'ondemand') return openVod();
   store.set('channel', ch.id);
 
   if (!quiet) { staticOn(); showOsd(); }
@@ -574,7 +582,11 @@ async function tune(index, { quiet = false } = {}) {
 }
 
 video.addEventListener('ended', () => {
-  if (state.vod) return leaveVod();
+  if (state.vod) {
+    post('/api/ondemand/progress', { url: state.vod.url, position: video.duration, duration: video.duration }).catch(() => {});
+    state.vod.position = 0;
+    return stopVod();
+  }
   // The file can end a moment before the schedule says it does; wait for the schedule.
   const seq = state.tuneSeq;
   const end = state.shifted ? 0 : state.now?.current?.endMs ?? 0;
@@ -583,6 +595,10 @@ video.addEventListener('ended', () => {
 });
 video.addEventListener('error', () => {
   if (!video.getAttribute('src')) return;
+  if (state.vod) {
+    toast('Couldn’t play that tape', 3000);
+    return stopVod();
+  }
   const seq = state.tuneSeq;
   if (state.now?.mode === 'weather' || state.now?.mode === 'cableguide') {
     // Music is a nice-to-have: stay on the forecast and try the next track later.
@@ -602,7 +618,7 @@ video.addEventListener('error', () => {
 let lastTime = 0;
 let stuckFor = 0;
 setInterval(() => {
-  if (!state.now?.current || video.paused || state.guideOpen || !video.getAttribute('src')) return;
+  if (state.vod || !state.now?.current || video.paused || state.guideOpen || !video.getAttribute('src')) return;
   if (video.currentTime === lastTime) stuckFor += 5;
   else stuckFor = 0;
   lastTime = video.currentTime;
@@ -617,6 +633,12 @@ const livePos = () => {
 const canVcr = () => state.now && ['tv', 'signoff'].includes(state.now.mode) && video.getAttribute('src') && $('upnext').hidden;
 function renderVcr() {
   const el = $('vcr');
+  if (state.vod && state.power) {
+    const show = video.paused || Date.now() < vodFlashUntil;
+    el.hidden = !show;
+    if (show) el.textContent = `${video.paused ? 'PAUSE ❚❚' : 'PLAY ▶'}  ${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
+    return;
+  }
   if (!state.shifted || !state.power) { el.hidden = true; return; }
   el.hidden = false;
   const behind = livePos() - video.currentTime;
@@ -852,6 +874,7 @@ async function powerOn(profileId = state.profile) {
   await loadChannels();
   const i = state.channels.findIndex((c) => c.id === store.get('channel'));
   state.index = i >= 0 ? i : 0;
+  state.index = liveIndex();
   tune(state.index);
   alertKey = '';
   setTimeout(pollAlerts, 4000);
@@ -871,6 +894,17 @@ function powerOff() {
   renderProfiles();
   $('power').hidden = false;
   postState();
+}
+
+// Channel up/down skips the On Demand channel (get there with 00, D or the guide).
+function flip(d) {
+  const n = state.channels.length;
+  let i = state.index;
+  for (let k = 0; k < n; k++) {
+    i = (((i + d) % n) + n) % n;
+    if (state.channels[i]?.type !== 'ondemand') break;
+  }
+  return tune(i);
 }
 
 // ---------- one place every input goes through ----------
@@ -896,34 +930,220 @@ function setVolume(d) {
   toast(`VOL ${'▮'.repeat(Math.round(video.volume * 10))}${'▯'.repeat(10 - Math.round(video.volume * 10))}`, 1500);
 }
 
-// On Demand (from the phone): play a programme from the start; Back or a channel change returns to live.
-function playVod(url) {
+// ---------- On Demand ----------
+// A menu of every programme the box has found: categories on the left,
+// programmes on the right. Plays from where you left off.
+const vod = { open: false, cats: [], ci: 0, items: [], ii: 0, focus: 'cats', title: '', fromMenu: false, loadSeq: 0 };
+let vodSaveTimer = null;
+let vodFlashUntil = 0;
+const fmtHMS = (sec) => {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h ? `${h}:${pad(m)}:${pad(sec % 60)}` : `${m}:${pad(sec % 60)}`;
+};
+
+async function openVod({ search = null, catId = null } = {}) {
+  if (!state.power) return;
+  if (state.vod) stopVod({ toMenu: false });
   state.tuneSeq++;
+  closeGuide();
   hideLayers();
   staticOff();
-  state.vod = url;
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  ['osd', 'onair', 'info'].forEach((id) => $(id).classList.remove('show'));
+  vod.open = true;
+  $('vod').hidden = false;
+  postState();
+  const { body } = await api(`/api/ondemand${profileQuery()}`).catch(() => ({ body: {} }));
+  vod.cats = body.categories || [];
+  if (search) {
+    vod.cats = [{ id: `search:${search}`, name: `Search: “${search}”` }, ...vod.cats];
+    vod.ci = 0;
+  } else {
+    const i = vod.cats.findIndex((c) => c.id === (catId || vod.cats[vod.ci]?.id));
+    vod.ci = i >= 0 ? i : 0;
+  }
+  vod.focus = search ? 'items' : 'cats';
+  await loadVodItems();
+}
+async function loadVodItems() {
+  const seq = ++vod.loadSeq;
+  const cat = vod.cats[vod.ci];
+  vod.items = [];
+  vod.ii = 0;
+  renderVod();
+  if (!cat) return;
+  const q = state.profile ? `profile=${encodeURIComponent(state.profile)}` : '';
+  const path = cat.id.startsWith('search:')
+    ? `/api/ondemand/search?q=${encodeURIComponent(cat.id.slice(7))}&${q}`
+    : `/api/ondemand/${encodeURIComponent(cat.id)}?${q}`;
+  const { body } = await api(path).catch(() => ({ body: {} }));
+  if (seq !== vod.loadSeq) return;
+  vod.items = body.items || [];
+  vod.title = body.title || cat.name;
+  renderVod();
+}
+function renderVod() {
+  $('vod-clock').textContent = fmtClock(serverNow());
+  const cat = vod.cats[vod.ci];
+  $('vod-title').textContent = cat ? cat.name : 'Nothing here yet';
+  $('vod-cats').innerHTML = vod.cats
+    .map((c, i) => `<div class="vod-cat${i === vod.ci ? ' sel' : ''}${vod.focus === 'cats' && i === vod.ci ? ' focus' : ''}">
+      ${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<span class="vod-dot"></span>'}<span class="n">${esc(c.name)}</span>${c.count ? `<span class="c mono">${c.count}</span>` : ''}</div>`)
+    .join('') || '<div class="dim" style="padding:12px">The box hasn’t found any tapes yet.</div>';
+  $('vod-items').innerHTML = vod.items.length
+    ? vod.items
+        .map((it, i) => {
+          const meta = [it.year && !String(it.title).includes(String(it.year)) ? it.year : '', it.duration ? `${Math.round(it.duration / 60)} min` : '', it.channel && !cat?.icon ? it.channel.name : '']
+            .filter(Boolean).join(' · ');
+          const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
+          return `<div class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
+            <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
+            ${i === vod.ii && it.blurb ? `<div class="b">${esc(it.blurb)}</div>` : ''}
+            ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</div>`;
+        })
+        .join('')
+    : `<div class="dim" style="padding:18px 0">${cat ? 'Loading…' : ''}</div>`;
+  document.querySelector('#vod-cats .sel')?.scrollIntoView({ block: 'nearest' });
+  document.querySelector('#vod-items .focus')?.scrollIntoView({ block: 'nearest' });
+  $('vod-hint').textContent = vod.focus === 'cats' ? 'OK / ▶  Open   ▲ ▼  Browse   BACK  Live TV' : 'OK  Play   ▲ ▼  Browse   ◀  Categories   BACK  Categories';
+}
+let vodCatTimer = null;
+function vodKey(cmd) {
+  if (vod.focus === 'cats') {
+    if (cmd === 'up' || cmd === 'down') {
+      if (!vod.cats.length) return;
+      vod.ci = (vod.ci + (cmd === 'down' ? 1 : -1) + vod.cats.length) % vod.cats.length;
+      renderVod();
+      clearTimeout(vodCatTimer);
+      vodCatTimer = setTimeout(loadVodItems, 250); // don't load every category flicked past
+      return;
+    }
+    if (cmd === 'right' || cmd === 'ok') {
+      if (vod.items.length) vod.focus = 'items';
+      return renderVod();
+    }
+    if (cmd === 'back' || cmd === 'ondemand' || cmd === 'left') return closeVod();
+  } else {
+    if (cmd === 'up' || cmd === 'down') {
+      vod.ii = Math.min(vod.items.length - 1, Math.max(0, vod.ii + (cmd === 'down' ? 1 : -1)));
+      return renderVod();
+    }
+    if (cmd === 'ok') return playVod(vod.items[vod.ii], { fromMenu: true });
+    if (cmd === 'left' || cmd === 'back') {
+      vod.focus = 'cats';
+      return renderVod();
+    }
+    if (cmd === 'ondemand') return closeVod();
+  }
+  if (cmd === 'power') return powerOff();
+  if (cmd === 'live') return closeVod();
+  if (cmd === 'tune' || cmd === 'digit' || cmd === 'guide') {
+    closeVod({ retune: false });
+    return 'pass'; // let the normal handler do it
+  }
+}
+function closeVod({ retune = true } = {}) {
+  vod.open = false;
+  $('vod').hidden = true;
+  if (retune) tune(liveIndex());
+}
+// The channel to go back to: the last one watched, never On Demand itself.
+function liveIndex() {
+  if (state.channels[state.index]?.type !== 'ondemand') return state.index;
+  const i = state.channels.findIndex((c) => c.type !== 'ondemand');
+  return i >= 0 ? i : 0;
+}
+
+// Play a programme: from the menu, or by address from the phone.
+async function playVod(itemOrUrl, { fromMenu = false } = {}) {
+  let item = itemOrUrl;
+  if (typeof itemOrUrl === 'string') {
+    const { status, body } = await api(`/api/ondemand/item?url=${encodeURIComponent(itemOrUrl)}`).catch(() => ({ status: 0 }));
+    item = status === 200 ? body : { url: itemOrUrl, title: 'On Demand', blurb: '', position: 0 };
+  }
+  if (!item?.url) return;
+  state.tuneSeq++;
+  closeGuide();
+  hideLayers();
+  staticOff();
+  vod.open = false;
+  $('vod').hidden = true;
+  vod.fromMenu = fromMenu;
+  state.vod = item;
   state.shifted = false;
   video.style.visibility = 'visible';
-  video.src = url;
-  video.play().catch(() => {});
-  toast('ON DEMAND', 2000);
+  video.src = item.url;
+  video.addEventListener(
+    'loadedmetadata',
+    () => {
+      if (item.position > 30 && item.position < (video.duration || Infinity) - 60) {
+        video.currentTime = item.position;
+        toast(`Picking up at ${fmtHMS(item.position)}`, 3000);
+      }
+      video.play().catch(() => {
+        video.muted = true;
+        video.play().catch(() => {});
+      });
+    },
+    { once: true }
+  );
+  clearInterval(vodSaveTimer);
+  vodSaveTimer = setInterval(saveVodSpot, 15000);
+  postState();
+  showInfo(6000);
 }
-function leaveVod() {
+function saveVodSpot() {
+  const item = state.vod;
+  if (!item || !video.duration) return;
+  item.position = video.currentTime;
+  post('/api/ondemand/progress', { url: item.url, position: video.currentTime, duration: video.duration }).catch(() => {});
+}
+function stopVod({ toMenu = true } = {}) {
+  saveVodSpot();
+  clearInterval(vodSaveTimer);
+  const back = toMenu && vod.fromMenu;
   state.vod = null;
-  tune(state.index);
+  video.pause();
+  if (back) openVod({ catId: vod.cats[vod.ci]?.id });
+  else if (toMenu) tune(liveIndex());
+}
+function vodPlaybackKey(cmd) {
+  const flash = () => {
+    vodFlashUntil = Date.now() + 3000;
+    renderVcr();
+  };
+  if (cmd === 'pause' || cmd === 'ok') {
+    if (video.paused) video.play();
+    else video.pause();
+    return flash();
+  }
+  if (cmd === 'left' || cmd === 'rewind') {
+    video.currentTime = Math.max(0, video.currentTime - 10);
+    return flash();
+  }
+  if (cmd === 'right' || cmd === 'forward') {
+    video.currentTime = Math.min((video.duration || 1e9) - 1, video.currentTime + 30);
+    return flash();
+  }
+  if (cmd === 'back' || cmd === 'ondemand') return stopVod();
+  if (cmd === 'info') return showInfo();
+  if (['live', 'up', 'down', 'guide', 'tune', 'digit', 'power'].includes(cmd)) {
+    stopVod({ toMenu: false });
+    if (cmd === 'live') return tune(liveIndex());
+    return 'pass';
+  }
+  return 'pass';
 }
 
 function action(cmd, arg) {
-  if (state.vod && state.power) {
-    if (cmd === 'pause') return video.paused ? video.play() : video.pause();
-    if (cmd === 'left' || cmd === 'rewind') return (video.currentTime = Math.max(0, video.currentTime - 10));
-    if (cmd === 'right' || cmd === 'forward') return (video.currentTime += 30);
-    if (['back', 'live', 'up', 'down', 'guide', 'tune', 'digit'].includes(cmd)) {
-      state.vod = null;
-      if (cmd === 'back' || cmd === 'live') return tune(state.index);
-    }
-  }
-  if (cmd === 'play' && state.power) return playVod(String(arg));
+  if (state.power && cmd === 'play') return playVod(String(arg));
+  if (state.power && cmd === 'search') return openVod({ search: String(arg || '').slice(0, 80) });
+  if (state.power && state.vod && vodPlaybackKey(cmd) !== 'pass') return;
+  if (state.power && vod.open && vodKey(cmd) !== 'pass') return;
   if (!state.power) {
     if (pinFor) {
       if (cmd === 'digit') pinDigit(String(arg));
@@ -944,8 +1164,9 @@ function action(cmd, arg) {
     if (cmd === 'back' || cmd === 'guide') return closeGuide();
   }
   switch (cmd) {
-    case 'up': return tune(state.index + 1);
-    case 'down': return tune(state.index - 1);
+    case 'up': return flip(1);
+    case 'down': return flip(-1);
+    case 'ondemand': return openVod();
     case 'tune': return tuneById(arg);
     case 'digit': return enterDigit(String(arg));
     case 'ok':
@@ -992,7 +1213,7 @@ const KEYS = {
   ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', Escape: 'back', Backspace: 'back', BrowserBack: 'back',
   g: 'guide', i: 'info', ' ': 'info', m: 'mute', c: 'crt', p: 'pause', k: 'pause', MediaPlayPause: 'pause',
-  l: 'live', r: 'tape', f: 'fullscreen', u: 'like', n: 'nope', v: 'facts', a: 'announcer', b: 'bug', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
+  l: 'live', r: 'tape', f: 'fullscreen', u: 'like', n: 'nope', v: 'facts', a: 'announcer', b: 'bug', d: 'ondemand', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
   MediaRewind: 'rewind', MediaFastForward: 'forward',
 };
 document.addEventListener('keydown', (e) => {
@@ -1009,7 +1230,7 @@ $('btn-down').addEventListener('click', () => action('down'));
 $('btn-guide').addEventListener('click', () => action('guide'));
 
 // ---------- game controller (Steam, Xbox, PlayStation pads) ----------
-const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'ok', 1: 'back', 2: 'info', 3: 'tape', 4: 'pause', 5: 'live', 6: 'nope', 7: 'like', 9: 'guide', 8: 'crt', 10: 'facts' };
+const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'ok', 1: 'back', 2: 'info', 3: 'tape', 4: 'pause', 5: 'live', 6: 'nope', 7: 'like', 9: 'guide', 8: 'ondemand', 10: 'facts' };
 const padDown = new Set();
 (function pollPads() {
   for (const pad of navigator.getGamepads?.() || []) {
@@ -1044,7 +1265,7 @@ function postState() {
     power: state.power,
     profile: state.profile,
     channel: ch && state.power ? { id: ch.id, num: ch.num, name: ch.name } : null,
-    showing: state.power ? state.now?.showing || '' : '',
+    showing: !state.power ? '' : state.vod ? `On Demand: ${state.vod.title}` : vod.open ? 'On Demand menu' : state.now?.showing || '',
   }).catch(() => {});
 }
 function connectRemote() {

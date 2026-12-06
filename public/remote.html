@@ -93,12 +93,14 @@ textarea{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);bo
   <button data-cmd="facts">POP-UPS</button>
   <button data-cmd="announcer">ANNOUNCER</button>
 </div>
+<div class="row"><button data-cmd="ondemand">ON DEMAND</button></div>
 <div id="msg" class="msg"></div>
 
 <h2>On Demand</h2>
 <div class="make">
   <select id="vod-cat" aria-label="On Demand category" style="max-width:100%;width:100%"></select>
   <input id="vod-q" placeholder="Search everything" style="font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:12px">
+  <button id="vod-tv" type="button">SHOW THIS SEARCH ON THE TV</button>
   <div id="vod-items" class="chs"></div>
 </div>
 
@@ -228,7 +230,8 @@ async function vodShow(path) {
   for (const it of items.slice(0, 150)) {
     const b = document.createElement('button');
     b.innerHTML = '<span></span>';
-    b.firstChild.textContent = `${it.title}${it.year ? ` · ${it.year}` : ''}${it.duration ? ` · ${Math.round(it.duration / 60)} min` : ''}`;
+    const yr = it.year && !String(it.title).includes(String(it.year)) ? ` · ${it.year}` : '';
+    b.firstChild.textContent = `${it.title}${yr}${it.duration ? ` · ${Math.round(it.duration / 60)} min` : ''}${it.position ? ` · resume at ${Math.round(it.position / 60)} min` : ''}`;
     b.addEventListener('click', () => send('play', it.url));
     box.appendChild(b);
   }
@@ -239,6 +242,10 @@ async function vodShow(path) {
   const sel = $('vod-cat');
   sel.innerHTML = '<option value="">Pick a channel…</option>' + categories.map((c) => `<option value="${c.id}">${c.name} (${c.count})</option>`).join('');
   sel.addEventListener('change', () => sel.value && vodShow(`/api/ondemand/${encodeURIComponent(sel.value)}`));
+  $('vod-tv').addEventListener('click', () => {
+    const q = $('vod-q').value.trim();
+    if (q) send('search', q);
+  });
   let t;
   $('vod-q').addEventListener('input', (e) => {
     clearTimeout(t);

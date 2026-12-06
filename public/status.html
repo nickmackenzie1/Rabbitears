@@ -10,6 +10,7 @@
 <style>
 :root{--ink:#F2EEE6;--dim:#bdb6ab;--faint:#8a847c;--line:#3a3632;--panel:#1c1a18;--ground:#0b0b0b;--accent:#FF6A1A;--ok:#4cc38a;--bad:#ff5a4f}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',system-ui,sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px;display:flex;flex-direction:column;gap:28px}
 .mono{font-family:'VT323',monospace}
@@ -64,6 +65,20 @@ button:disabled{opacity:.5;cursor:default}
 .log .s.err{color:var(--bad)}
 .log ol{margin:8px 0 0 82px;padding:0;list-style:none;color:var(--faint);font-size:14px;display:flex;flex-direction:column;gap:4px}
 .log ol li span{font-family:'VT323',monospace;font-size:18px;margin-right:8px}
+
+.tapes td{padding:0 0 14px}
+.tape{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:10px 0 10px 54px;border-bottom:1px solid #24211e;align-items:center}
+.tape .tt{font-weight:500}
+.tape .tm{color:var(--faint);font-weight:400}
+.tape .tb{grid-column:1;color:var(--dim);font-size:14px}
+.tape .ta{grid-row:1/span 2;grid-column:2;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tape .ta button{min-height:40px;font-size:13px;padding:0 12px}
+.tapes-list{max-height:520px;overflow:auto}
+.player{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;z-index:10}
+.player video{width:min(100%,1100px);max-height:75vh;background:#000}
+.player .ptitle{font-size:20px;font-weight:500;text-align:center;max-width:1100px}
+.player .pblurb{color:var(--dim);font-size:15px;text-align:center;max-width:900px}
+@media (max-width:640px){.tape{padding-left:0}.tape .ta{grid-row:auto;grid-column:1;justify-content:flex-start}}
 @media (max-width:640px){.hide-sm{display:none}.log ol{margin-left:0}}
 </style>
 </head>
@@ -106,6 +121,12 @@ button:disabled{opacity:.5;cursor:default}
     <div class="log" id="log"></div>
   </section>
 </div>
+<div id="player" class="player" hidden role="dialog" aria-label="Player">
+  <div class="ptitle" id="p-title"></div>
+  <video id="p-video" controls playsinline></video>
+  <div class="pblurb" id="p-blurb"></div>
+  <button id="p-close">CLOSE</button>
+</div>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -122,7 +143,80 @@ const bar = (done, total) =>
   total ? `<div class="bar"><i style="width:${Math.round((done / total) * 100)}%"></i></div>` : `<div class="bar indeterminate"><i></i></div>`;
 const KIND = { gather: 'Gathering', ideas: 'Channel ideas', make: 'New channel', facts: 'Pop-up facts', announcer: 'Announcer' };
 
+// ---------- a channel's tapes ----------
+const openTapes = new Map(); // channel id -> items
+let lastStatus = null;
+const hasYear = (title, year) => year && String(title).includes(String(year));
+function tapeRow(i, idx) {
+  const meta = [hasYear(i.title, i.year) ? '' : i.year, i.duration ? `${Math.round(i.duration / 60)} min` : '', i.position ? `stopped at ${Math.round(i.position / 60)} min` : '']
+    .filter(Boolean).join(' · ');
+  const tvs = (lastStatus?.screens || []).map((t) => `<button data-tv="${esc(t.id)}" data-i="${idx}">ON ${esc(t.name).toUpperCase()}</button>`).join('');
+  return `<div class="tape"><div class="tt">${esc(i.title)}${meta ? ` <span class="tm">· ${esc(meta)}</span>` : ''}</div>
+    <div class="tb">${esc(i.blurb || 'No summary yet.')}</div>
+    <div class="ta"><button class="primary" data-watch="${idx}">▶ WATCH</button>${tvs}</div></div>`;
+}
+function insertTapes(id) {
+  const link = document.querySelector(`[data-tapes="${CSS.escape(id)}"]`);
+  if (!link) return;
+  const row = link.closest('tr');
+  const items = openTapes.get(id) || [];
+  const tr = document.createElement('tr');
+  tr.className = 'tapes';
+  tr.dataset.channel = id;
+  tr.innerHTML = `<td colspan="8"><div class="tapes-list">${items.length ? items.map(tapeRow).join('') : '<div class="empty" style="padding:10px 0 10px 54px">No tapes listed.</div>'}</div></td>`;
+  row.after(tr);
+}
+async function toggleTapes(id) {
+  if (openTapes.has(id)) {
+    openTapes.delete(id);
+    document.querySelector(`tr.tapes[data-channel="${CSS.escape(id)}"]`)?.remove();
+    return;
+  }
+  const res = await fetch(`/api/ondemand/${encodeURIComponent(id)}`).catch(() => null);
+  const { items = [] } = res && res.ok ? await res.json() : {};
+  openTapes.set(id, items);
+  insertTapes(id);
+}
+const itemFor = (el) => {
+  const id = el.closest('tr.tapes')?.dataset.channel;
+  return openTapes.get(id)?.[Number(el.dataset.i ?? el.dataset.watch)];
+};
+
+// ---------- watch here ----------
+let saveTimer = null;
+function watch(item) {
+  $('p-title').textContent = item.title;
+  $('p-blurb').textContent = item.blurb || '';
+  const v = $('p-video');
+  v.src = item.url;
+  v.onloadedmetadata = () => { if (item.position) v.currentTime = item.position; };
+  v.play().catch(() => {});
+  $('player').hidden = false;
+  clearInterval(saveTimer);
+  saveTimer = setInterval(() => saveSpot(item), 15000);
+}
+function saveSpot(item) {
+  const v = $('p-video');
+  if (!v.duration) return;
+  fetch('/api/ondemand/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: item.url, position: v.currentTime, duration: v.duration }) }).catch(() => {});
+  item.position = v.currentTime;
+}
+let watching = null;
+function closePlayer() {
+  if (watching) saveSpot(watching);
+  watching = null;
+  clearInterval(saveTimer);
+  const v = $('p-video');
+  v.pause();
+  v.removeAttribute('src');
+  v.load();
+  $('player').hidden = true;
+}
+$('p-close').addEventListener('click', closePlayer);
+document.addEventListener('keydown', (e) => e.key === 'Escape' && !$('player').hidden && closePlayer());
+
 function render(s) {
+  lastStatus = s;
   $('version').textContent = `v${s.version}`;
   // Right now
   if (s.now) {
@@ -172,6 +266,8 @@ function render(s) {
         <td>${canGather ? `<button data-refresh="${esc(c.id)}" ${job ? 'disabled' : ''}>GATHER</button>` : ''}</td></tr>`;
     })
     .join('');
+  // Re-open the tape lists that were open before this refresh.
+  for (const id of openTapes.keys()) insertTapes(id);
   // Log
   $('log').innerHTML = s.recent.length
     ? s.recent
@@ -182,7 +278,6 @@ function render(s) {
     : '<div class="empty">Nothing yet.</div>';
 }
 
-// Tap a channel name: its tapes with Ollama's titles and summaries.
 document.addEventListener('click', async (e) => {
   const id = e.target.closest('[data-tapes]')?.dataset.tapes;
   if (!id) return;
@@ -200,6 +295,25 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-tapes]');
+  if (t) {
+    e.preventDefault();
+    return toggleTapes(t.dataset.tapes);
+  }
+  const w = e.target.closest('[data-watch]');
+  if (w) {
+    watching = itemFor(w);
+    return watching && watch(watching);
+  }
+  const tv = e.target.closest('[data-tv]');
+  if (tv) {
+    const item = itemFor(tv);
+    const res = await fetch(`/api/screens/${encodeURIComponent(tv.dataset.tv)}/command`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'play', arg: item.url }),
+    }).catch(() => null);
+    tv.textContent = res && res.ok ? 'PLAYING ✓' : 'TV NOT ON';
+    return;
+  }
   const id = e.target.closest('[data-refresh]')?.dataset.refresh;
   if (id) {
     e.target.disabled = true;

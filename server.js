@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectVideos, searchItems } from './lib/archive.js';
 import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js';
-import { aiInfo, aiStats, aiAvailable, curateTapes, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
+import { aiInfo, aiStats, aiAvailable, curateTapes, AI_VERSION, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
 import { voiceAvailable, speak } from './lib/voice.js';
 import crypto from 'node:crypto';
 import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, offAirWindows } from './lib/clock.js';
@@ -53,6 +53,10 @@ async function loadChannels() {
   channels = (config.channels || [])
     .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide', 'ondemand'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
     .sort((a, b) => Number(a.num) - Number(b.num));
+  // On Demand lives on channel 00, whether or not channels.json mentions it.
+  if (!channels.some((c) => c.type === 'ondemand')) {
+    channels.unshift({ id: 'on-demand', num: 0, call: 'OD', name: 'On Demand', type: 'ondemand', blurb: 'Every programme the box has found, from the start.', icon: { shape: 'pill', color: '#F2EEE6' } });
+  }
 }
 
 // ---------- ratings ----------
@@ -75,6 +79,7 @@ const today = () => localParts(Date.now()).date;
 const profileById = (id) => (config.profiles || []).find((p) => p.id === id);
 
 function channelVisible(ch, profileId, now = Date.now()) {
+  if (ch.type === 'ondemand') return true; // its contents follow the profile instead
   if (!inSeason(ch.season, now)) return false;
   const prof = profileById(profileId);
   if (prof && Array.isArray(prof.channels) && !prof.channels.includes(ch.id)) return false;
@@ -118,7 +123,16 @@ async function buildArchiveChannel(ch, force, job) {
   let tapes, ads;
   if (fresh) {
     ({ tapes = [], ads = [] } = cached);
-    job?.discard();
+    if (cached.aiVersion !== AI_VERSION && ch.ai !== false && tapes.length && (await aiAvailable())) {
+      // Ollama's instructions changed: re-review what we have, no Archive trip needed.
+      job = job || jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id });
+      job.start();
+      job.step('Ollama re-reviewing tapes', 0, tapes.length);
+      let verdicts;
+      ({ tapes, verdicts } = await curateTapes(ch, tapes, {}, console.log, taste(ch.id), (d, t) => job.step('Ollama re-reviewing tapes', d, t)));
+      db.cache.set(ch.id, { builtAt: cached.builtAt, sig: cached.sig, tapes, ads, verdicts, aiVersion: AI_VERSION });
+      job.finish(`New titles and summaries for ${tapes.length} tapes`);
+    } else job?.discard();
   } else {
     job = job || jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id });
     job.start();
@@ -133,7 +147,8 @@ async function buildArchiveChannel(ch, force, job) {
     let verdicts = null;
     if (tapes.length && ch.ai !== false && (await aiAvailable())) {
       job.step('Ollama reviewing tapes', 0, found);
-      const previous = cached?.verdicts || db.cache.get(ch.id)?.verdicts || {};
+      const prior = cached || db.cache.get(ch.id);
+      const previous = prior?.aiVersion === AI_VERSION ? prior.verdicts || {} : {};
       ({ tapes, verdicts } = await curateTapes(ch, tapes, previous, console.log, taste(ch.id), (d, t) => job.step('Ollama reviewing tapes', d, t)));
     } else if (aiInfo.enabled && ch.ai !== false && tapes.length) {
       job.step('Ollama not reachable: using the Archive’s own titles');
@@ -155,13 +170,13 @@ async function buildArchiveChannel(ch, force, job) {
       ({ tapes, ads } = old);
       job.finish(`Search came back empty; kept the ${tapes.length} tapes from last time`);
     } else {
-      db.cache.set(ch.id, { sig, tapes, ads, verdicts });
+      db.cache.set(ch.id, { sig, tapes, ads, verdicts, aiVersion: verdicts ? AI_VERSION : null });
       const kept = verdicts ? ` (Ollama kept ${tapes.length} of ${found})` : '';
       job.finish(tapes.length ? `${tapes.length} tapes${kept}, ${ads.length} commercials` : 'No tapes found: the search may need changing');
     }
     console.log(`[rabbitears] ${ch.name}: ${tapes.length} tapes, ${ads.length} ads`);
   }
-  db.library.addTapes(ch.id, tapes);
+  db.library.syncChannel(ch.id, tapes);
   const kept = tapes.filter((t) => !noped(t.url));
   const pl = buildPlaylist(ch.id, kept.length ? kept : tapes, ads, { breakSeconds: ch.breaks?.seconds ?? 0, slotMinutes: ch.slotMinutes ?? 0 });
   pl.builtFor = day;
@@ -292,7 +307,7 @@ function publicChannel(ch) {
     name: ch.name,
     blurb: ch.blurb || '',
     type: ch.type || 'archive',
-    ready: ['weather', 'tapes', 'cableguide'].includes(ch.type) || (pl?.station ? pl.blocks.some((x) => x.entries.length) : !!pl && pl.entries.length > 0),
+    ready: ['weather', 'tapes', 'cableguide', 'ondemand'].includes(ch.type) || (pl?.station ? pl.blocks.some((x) => x.entries.length) : !!pl && pl.entries.length > 0),
     building: building.has(ch.id),
     tapes: pl ? (pl.station ? pl.blocks : [pl]).reduce((n, x) => n + x.entries.filter((e) => e.kind === 'tape').length, 0) : 0,
     bedtime: onBedtime(ch),
@@ -434,6 +449,7 @@ function nowOn(ch, now = Date.now(), profile = '') {
 function guideSlots(ch, from, to) {
   if (ch.type === 'weather') return [{ kind: 'weather', title: `${ch.place || 'Local'} Forecast`, startMs: from, endMs: to }];
   if (ch.type === 'cableguide') return [{ kind: 'guide', title: 'Listings and previews', startMs: from, endMs: to }];
+  if (ch.type === 'ondemand') return [{ kind: 'ondemand', title: 'Every programme, whenever you want', startMs: from, endMs: to }];
   const pl = playlists.get(ch.id);
   let list = pl && pl.entries.length ? airings(pl, from, to) : [];
   if (pl?.station) {
@@ -625,6 +641,7 @@ function statusSnapshot() {
     running,
     recent: jobs.recent(40),
     library: db.library.total(),
+    screens: screenList().filter((x) => x.online).map((x) => ({ id: x.id, name: x.name })),
     channels: channels.map((c) => ({ ...publicChannel(c), builtAt: built[c.id] || null, inLibrary: counts[c.id] || 0, offAir: !!offWindow(c, Date.now()) })),
   };
 }
@@ -1039,6 +1056,10 @@ const server = http.createServer(async (req, res) => {
 
     // ---------- On Demand ----------
     if (a === 'ondemand' && !b) return send(res, 200, onDemandMenu(profile));
+    if (a === 'ondemand' && b === 'item') {
+      const it = db.library.get(url.searchParams.get('url') || '');
+      return it ? send(res, 200, vodItem(it)) : send(res, 404, { error: 'not in the library' });
+    }
     if (a === 'ondemand' && b === 'search') {
       const allowed = allowedChannels(profile);
       const items = db.library.search(url.searchParams.get('q') || '', { limit: 80 }).filter((i) => allowed.has(i.channelId));

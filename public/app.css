@@ -210,3 +210,29 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .tv.guide-open video { z-index: 3; top: 48px; left: 4.4vw; width: min(30vw, 384px); height: calc(min(30vw, 384px) * 9 / 16); object-fit: cover; background: #000; }
 .tv.guide-open .guide { z-index: 2; }
 .tv.guide-open .bug, .tv.guide-open .crt-overlay { display: none; }
+
+/* ---------- On Demand ---------- */
+.vod { position: absolute; inset: 0; background: var(--ground); display: flex; flex-direction: column; padding: 44px 4.4vw 28px; gap: 24px; z-index: 4; }
+.vod-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid var(--accent); padding-bottom: 16px; }
+.vod-title { margin: 6px 0 0; font-size: clamp(30px, 3.2vw, 46px); font-weight: 500; }
+.vod-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 30%) 1fr; gap: 3vw; }
+.vod-cats, .vod-items { overflow: hidden; display: flex; flex-direction: column; }
+.vod-items { overflow-y: auto; scrollbar-width: none; }
+.vod-cats { overflow-y: auto; scrollbar-width: none; gap: 2px; }
+.vod-cat { display: flex; align-items: center; gap: 14px; padding: 10px 14px; font-size: 20px; color: var(--dim); border-left: 3px solid transparent; }
+.vod-cat img { width: 34px; height: 34px; flex: none; }
+.vod-dot { width: 34px; height: 34px; flex: none; border: 2px solid var(--line); border-radius: 50%; }
+.vod-cat .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vod-cat .c { font-size: 24px; color: var(--faint); }
+.vod-cat.sel { color: var(--ink); background: var(--panel); border-left-color: var(--accent); }
+.vod-cat.focus { background: var(--accent); color: var(--ground); border-left-color: var(--accent); }
+.vod-cat.focus .c { color: var(--ground); }
+.vod-item { padding: 14px 18px; border-bottom: 1px solid #24211e; display: flex; flex-direction: column; gap: 4px; }
+.vod-item .t { font-size: 22px; font-weight: 500; }
+.vod-item .m { font-size: 15px; color: var(--faint); }
+.vod-item .b { font-size: 17px; color: var(--dim); line-height: 1.35; }
+.vod-item .r { height: 4px; background: var(--line); margin-top: 6px; position: relative; }
+.vod-item .r i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.vod-item.focus { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+.vod-item.focus .t { color: var(--accent); }
+.vod-hint { font-size: 14px; color: var(--faint); letter-spacing: .05em; }

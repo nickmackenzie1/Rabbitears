@@ -205,3 +205,8 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .cg-row { grid-template-columns: 170px 1fr 1fr; }
 .cg-row .n { display: flex; align-items: center; gap: 12px; }
 .cg-row .n img { width: 40px; height: 40px; }
+
+/* ---------- guide: live picture in the preview box ---------- */
+.tv.guide-open video { z-index: 3; top: 48px; left: 4.4vw; width: min(30vw, 384px); height: calc(min(30vw, 384px) * 9 / 16); object-fit: cover; background: #000; }
+.tv.guide-open .guide { z-index: 2; }
+.tv.guide-open .bug, .tv.guide-open .crt-overlay { display: none; }

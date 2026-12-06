@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Rabbit Ears · Behind the Scenes</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#F2EEE6;--dim:#bdb6ab;--faint:#8a847c;--line:#3a3632;--panel:#1c1a18;--ground:#0b0b0b;--accent:#FF6A1A;--ok:#4cc38a;--bad:#ff5a4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px;display:flex;flex-direction:column;gap:28px}
+.mono{font-family:'VT323',monospace}
+.eyebrow{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--accent)}
+h1{margin:4px 0 0;font-size:34px;font-weight:500}
+h2{margin:0 0 12px;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint);font-weight:400}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+header .clock{font-size:40px;line-height:1}
+a{color:var(--accent)}
+.now{border-top:2px solid var(--accent);background:var(--panel);padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.now .what{font-size:26px;font-weight:500}
+.now .step{font-size:17px;color:var(--dim)}
+.bar{height:6px;background:var(--line);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ink);transition:width .3s}
+.bar.indeterminate i{width:30%;animation:slide 1.2s linear infinite}
+@keyframes slide{from{left:-30%}to{left:100%}}
+.services{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.svc{background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:6px}
+.svc .name{display:flex;align-items:center;gap:8px;font-weight:500;font-size:17px}
+.svc .big{font-size:34px;line-height:1}
+.svc .sub{color:var(--faint);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--faint);flex:none}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.busy{background:var(--accent);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.3}}
+.jobs{display:flex;flex-direction:column;gap:8px}
+.job{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:12px 0;border-bottom:1px solid #24211e}
+.job .label{font-weight:500}
+.job .st{color:var(--dim);font-size:15px}
+.job .count{font-size:24px;color:var(--dim)}
+.job .bar{grid-column:1/-1}
+.job.queued .label{color:var(--faint)}
+.empty{color:var(--faint);font-size:15px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-size:15px;color:var(--ink);background:transparent;border:1px solid #5a554f;min-height:44px;padding:0 16px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ground);font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+.table{width:100%;border-collapse:collapse;font-size:15px}
+.table th{text-align:left;font-weight:400;color:var(--faint);font-size:12px;letter-spacing:.15em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
+.table td{padding:8px 10px;border-bottom:1px solid #24211e;vertical-align:middle}
+.table .n{font-family:'VT323',monospace;font-size:26px;color:var(--accent);width:44px}
+.table img{width:30px;height:30px;display:block}
+.table .state{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.table .num{font-family:'VT323',monospace;font-size:22px;color:var(--dim);text-align:right}
+.scroll{overflow-x:auto}
+.log{display:flex;flex-direction:column}
+.log details{border-bottom:1px solid #24211e;padding:10px 0}
+.log summary{cursor:pointer;display:grid;grid-template-columns:70px 1fr;gap:12px;list-style:none}
+.log summary::-webkit-details-marker{display:none}
+.log .t{font-family:'VT323',monospace;font-size:22px;color:var(--faint)}
+.log .l{font-weight:500}
+.log .s{color:var(--dim);font-size:14px}
+.log .s.err{color:var(--bad)}
+.log ol{margin:8px 0 0 82px;padding:0;list-style:none;color:var(--faint);font-size:14px;display:flex;flex-direction:column;gap:4px}
+.log ol li span{font-family:'VT323',monospace;font-size:18px;margin-right:8px}
+@media (max-width:640px){.hide-sm{display:none}.log ol{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><div class="eyebrow">Rabbit Ears <span id="version"></span></div><h1>Behind the Scenes</h1></div>
+    <div class="mono clock" id="clock">--:--</div>
+  </header>
+
+  <section class="now" aria-live="polite">
+    <div class="eyebrow">Right now</div>
+    <div class="what" id="now-what">Connecting…</div>
+    <div class="step" id="now-step"></div>
+    <div class="bar" id="now-bar" hidden><i></i></div>
+  </section>
+
+  <section class="services" id="services"></section>
+
+  <section>
+    <h2>Working on</h2>
+    <div class="jobs" id="jobs"></div>
+  </section>
+
+  <section>
+    <h2>Channels</h2>
+    <div class="actions" style="margin-bottom:12px">
+      <button id="refresh-all">GATHER EVERYTHING AGAIN</button>
+      <button id="ideas">LOOK FOR CHANNEL IDEAS</button>
+      <a href="/remote" style="align-self:center;margin-left:auto">Phone remote</a>
+    </div>
+    <div class="scroll"><table class="table">
+      <thead><tr><th></th><th></th><th>Channel</th><th>Status</th><th style="text-align:right">Tapes</th><th class="hide-sm" style="text-align:right">On Demand</th><th class="hide-sm">Last gathered</th><th></th></tr></thead>
+      <tbody id="channels"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Recent activity</h2>
+    <div class="log" id="log"></div>
+  </section>
+</div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const time = (ms) => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
+const ago = (ms) => {
+  if (!ms) return 'never';
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+};
+const bar = (done, total) =>
+  total ? `<div class="bar"><i style="width:${Math.round((done / total) * 100)}%"></i></div>` : `<div class="bar indeterminate"><i></i></div>`;
+const KIND = { gather: 'Gathering', ideas: 'Channel ideas', make: 'New channel', facts: 'Pop-up facts', announcer: 'Announcer' };
+
+function render(s) {
+  $('version').textContent = `v${s.version}`;
+  // Right now
+  if (s.now) {
+    $('now-what').textContent = s.now.label;
+    $('now-step').textContent = s.now.step + (s.now.total ? ` · ${s.now.done} of ${s.now.total}` : '');
+    const b = $('now-bar');
+    b.hidden = false;
+    b.className = s.now.total ? 'bar' : 'bar indeterminate';
+    b.firstElementChild.style.width = s.now.total ? `${Math.round((s.now.done / s.now.total) * 100)}%` : '';
+  } else {
+    $('now-what').textContent = 'Idle: everything’s up to date';
+    $('now-step').textContent = `${s.library} programmes on hand across ${s.channels.length} channels.`;
+    $('now-bar').hidden = true;
+  }
+  // Services
+  const o = s.services.ollama;
+  const busy = s.running.some((j) => j.state === 'running');
+  $('services').innerHTML = `
+    <div class="svc"><div class="name"><span class="dot ${busy ? 'busy' : 'ok'}"></span>Internet Archive</div>
+      <div class="big mono">${s.services.archive.requests}</div><div class="sub">requests since start${s.services.archive.errors ? ` · ${s.services.archive.errors} retried` : ''}</div></div>
+    <div class="svc"><div class="name"><span class="dot ${!o.enabled ? '' : o.reachable === false ? 'bad' : o.reachable ? 'ok' : ''}"></span>Ollama</div>
+      <div class="big mono">${o.calls}</div><div class="sub">${!o.enabled ? 'turned off' : o.reachable === false ? `can’t reach ${esc(o.url)}` : `${esc(o.model)} · ${o.avgSeconds ?? '–'} s per call`}${o.errors ? ` · ${o.errors} errors` : ''}</div></div>
+    <div class="svc"><div class="name"><span class="dot ${s.services.voice ? 'ok' : ''}"></span>Announcer voice</div>
+      <div class="big mono">${s.services.voice ? 'ON' : 'TEXT'}</div><div class="sub">${s.services.voice ? 'Piper ready' : 'Piper not installed: lines show as text'}</div></div>
+    <div class="svc"><div class="name"><span class="dot ok"></span>Library</div>
+      <div class="big mono">${s.library}</div><div class="sub">programmes in On Demand</div></div>`;
+  // Jobs
+  $('jobs').innerHTML = s.running.length
+    ? s.running
+        .map((j) => `<div class="job ${j.state}"><div><div class="label">${esc(j.label)}</div><div class="st">${esc(j.state === 'queued' ? 'Waiting its turn' : j.step)}</div></div>
+          <div class="count mono">${j.total ? `${j.done}/${j.total}` : ''}</div>${j.state === 'running' ? bar(j.done, j.total) : ''}</div>`)
+        .join('')
+    : '<div class="empty">Nothing running.</div>';
+  // Channels
+  $('channels').innerHTML = s.channels
+    .map((c) => {
+      const job = s.running.find((j) => j.channelId === c.id);
+      const state = job
+        ? `<span class="dot busy"></span>${esc(job.state === 'queued' ? 'Queued' : job.step)}`
+        : c.offAir ? '<span class="dot"></span>Off the air'
+        : c.ready ? '<span class="dot ok"></span>On the air'
+        : '<span class="dot bad"></span>No tapes';
+      const canGather = !['cableguide', 'ondemand', 'tapes'].includes(c.type);
+      return `<tr><td class="n">${esc(c.num)}</td><td><img src="${esc(c.icon)}" alt=""></td><td>${esc(c.name)}</td>
+        <td><span class="state">${state}</span></td><td class="num">${c.type === 'weather' || c.type === 'cableguide' || c.type === 'ondemand' ? '' : c.tapes}</td>
+        <td class="num hide-sm">${c.inLibrary || ''}</td><td class="hide-sm" style="color:var(--faint)">${canGather && c.type !== 'station' ? ago(c.builtAt) : ''}</td>
+        <td>${canGather ? `<button data-refresh="${esc(c.id)}" ${job ? 'disabled' : ''}>GATHER</button>` : ''}</td></tr>`;
+    })
+    .join('');
+  // Log
+  $('log').innerHTML = s.recent.length
+    ? s.recent
+        .map((j) => `<details><summary><span class="t">${time(j.finishedAt)}</span><span><span class="l">${esc(j.label)}</span>
+          <div class="s ${j.state === 'failed' ? 'err' : ''}">${esc(j.state === 'failed' ? j.error : j.summary || 'Done')} · ${esc(KIND[j.kind] || j.kind)}${j.startedAt ? ` · ${Math.max(1, Math.round((j.finishedAt - j.startedAt) / 1000))} s` : ''}</div></span></summary>
+          <ol>${(j.log || []).map((l) => `<li><span>${time(l.at)}</span>${esc(l.text)}</li>`).join('')}</ol></details>`)
+        .join('')
+    : '<div class="empty">Nothing yet.</div>';
+}
+
+document.addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-refresh]')?.dataset.refresh;
+  if (id) {
+    e.target.disabled = true;
+    await fetch(`/api/channels/${encodeURIComponent(id)}/refresh`, { method: 'POST' });
+  }
+});
+$('refresh-all').addEventListener('click', async (e) => {
+  if (!confirm('Gather every channel again from the Archive? This takes a while.')) return;
+  e.target.disabled = true;
+  await fetch('/api/refresh-all', { method: 'POST' });
+  setTimeout(() => (e.target.disabled = false), 5000);
+});
+$('ideas').addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  const res = await fetch('/api/ideas/refresh', { method: 'POST' }).catch(() => null);
+  e.target.disabled = false;
+  if (res && res.ok) {
+    const { list } = await res.json();
+    alert(list.length ? `${list.length} new ideas. Open the phone remote to add them.` : 'No new ideas this time.');
+  } else alert('Couldn’t get ideas right now.');
+});
+
+setInterval(() => ($('clock').textContent = time(Date.now())), 1000);
+const es = new EventSource('/api/status/events');
+es.addEventListener('status', (e) => render(JSON.parse(e.data)));
+es.addEventListener('error', () => ($('now-what').textContent = 'Reconnecting…'));
+</script>
+</body>
+</html>

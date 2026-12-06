@@ -7,13 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectVideos, searchItems } from './lib/archive.js';
 import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js';
-import { aiInfo, aiAvailable, curateTapes, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
+import { aiInfo, aiStats, aiAvailable, curateTapes, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
 import { voiceAvailable, speak } from './lib/voice.js';
 import crypto from 'node:crypto';
 import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, offAirWindows } from './lib/clock.js';
 import { getForecast } from './lib/weather.js';
 import { stationAt } from './lib/station.js';
 import { getAlerts } from './lib/alerts.js';
+import { openDb, importJson } from './lib/db.js';
+import { createJobs } from './lib/jobs.js';
+import { archiveStats } from './lib/archive.js';
 import { iconSvg } from './lib/icons.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,26 +27,23 @@ const REFRESH_HOURS = Number(process.env.REFRESH_HOURS || 168);
 const VERSION = JSON.parse(await fs.readFile(path.join(here, 'package.json'), 'utf8')).version;
 
 const channelsFile = path.join(DATA, 'channels.json');
-const tapesFile = path.join(DATA, 'tapes.json');
-const ratingsFile = path.join(DATA, 'ratings.json');
-const ideasFile = path.join(DATA, 'ideas.json');
-const factsFile = path.join(DATA, 'cache', 'facts.json');
 const voiceDir = path.join(DATA, 'cache', 'voice');
-const cacheDir = path.join(DATA, 'cache');
+
+// Everything the box remembers lives in data/rabbitears.db; old JSON files move in once.
+const db = openDb(DATA);
+importJson(db, DATA);
+const jobs = createJobs(db);
 
 let config = { channels: [], bedtime: null, profiles: [] };
 let channels = [];
-let myTapes = []; // "taped" programmes, newest first
-let ratings = {}; // url -> { title, channelId, up, down, at }
-let ideas = { generatedAt: 0, list: [] };
-let facts = {}; // url -> [strings]
+let ratings = db.ratings.all(); // url -> { title, channelId, up, down, at }, kept in memory for quick checks
 const playlists = new Map(); // id -> playlist (+ builtFor)
 const building = new Map(); // id -> Promise
 let signoffs = []; // sign-off clips for bedtime
 
 // ---------- config ----------
 async function loadChannels() {
-  await fs.mkdir(cacheDir, { recursive: true });
+  await fs.mkdir(DATA, { recursive: true });
   if (!existsSync(channelsFile)) {
     await fs.copyFile(path.join(here, 'channels.example.json'), channelsFile);
     console.log(`[rabbitears] wrote starter channels to ${channelsFile}`);
@@ -51,19 +51,8 @@ async function loadChannels() {
   const parsed = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
   config = Array.isArray(parsed) ? { channels: parsed } : parsed;
   channels = (config.channels || [])
-    .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
+    .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide', 'ondemand'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
     .sort((a, b) => Number(a.num) - Number(b.num));
-  const readJson = async (f, d) => {
-    try {
-      return JSON.parse(await fs.readFile(f, 'utf8'));
-    } catch {
-      return d;
-    }
-  };
-  myTapes = await readJson(tapesFile, []);
-  ratings = await readJson(ratingsFile, {});
-  ideas = await readJson(ideasFile, { generatedAt: 0, list: [] });
-  facts = await readJson(factsFile, {});
 }
 
 // ---------- ratings ----------
@@ -113,19 +102,14 @@ function offWindows(ch, from, to) {
 }
 
 // ---------- building playlists ----------
-function cachePath(id) {
-  return path.join(cacheDir, `${id.replace(/[^a-z0-9_-]/gi, '_')}.json`);
-}
-async function readCache(id) {
-  try {
-    return JSON.parse(await fs.readFile(cachePath(id), 'utf8'));
-  } catch {
-    return null;
-  }
-}
+// Progress from the Archive helper, worded for people.
+const archiveSteps = (job, what) => (phase, done, total) => {
+  if (phase === 'search') job.step(`Searching the Archive for ${what}`);
+  else job.step(`Reading ${what} details`, done, total);
+};
 
-async function buildArchiveChannel(ch, force) {
-  const cached = force ? null : await readCache(ch.id);
+async function buildArchiveChannel(ch, force, job) {
+  const cached = force ? null : db.cache.get(ch.id);
   const daily = hasDailyQuery(ch.query);
   const day = today();
   const sig = JSON.stringify([ch.query, ch.collection, ch.rows, ch.minMinutes, ch.breaks, ch.name, ch.blurb, ch.ai, aiInfo.enabled, daily ? day : 0]);
@@ -133,20 +117,26 @@ async function buildArchiveChannel(ch, force) {
 
   let tapes, ads;
   if (fresh) {
-    ({ tapes, ads } = cached);
+    ({ tapes = [], ads = [] } = cached);
+    job?.discard();
   } else {
+    job = job || jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id });
+    job.start();
     console.log(`[rabbitears] gathering tapes for ${ch.num} ${ch.name}…`);
-    const opts = { collection: ch.collection, rows: ch.rows ?? 60, minSeconds: (ch.minMinutes ?? 5) * 60 };
+    const opts = { collection: ch.collection, rows: ch.rows ?? 60, minSeconds: (ch.minMinutes ?? 5) * 60, onProgress: archiveSteps(job, 'tapes') };
     tapes = await collectVideos(expandQuery(ch.query, Date.now()), opts);
     if (daily && tapes.length < 3) {
-      // A quiet day in TV history: widen to the week around it.
+      job.step('Quiet day in TV history: widening to the week');
       tapes = await collectVideos(expandQuery(ch.query, Date.now(), { widenDays: 3 }), opts);
     }
+    const found = tapes.length;
     let verdicts = null;
     if (tapes.length && ch.ai !== false && (await aiAvailable())) {
-      const previous = cached?.verdicts || {};
-      ({ tapes, verdicts } = await curateTapes(ch, tapes, previous, console.log, taste(ch.id)));
+      job.step('Ollama reviewing tapes', 0, found);
+      const previous = cached?.verdicts || db.cache.get(ch.id)?.verdicts || {};
+      ({ tapes, verdicts } = await curateTapes(ch, tapes, previous, console.log, taste(ch.id), (d, t) => job.step('Ollama reviewing tapes', d, t)));
     } else if (aiInfo.enabled && ch.ai !== false && tapes.length) {
+      job.step('Ollama not reachable: using the Archive’s own titles');
       console.log(`[ai] Ollama not reachable at ${aiInfo.url}; using raw Archive titles`);
     }
     ads = [];
@@ -156,36 +146,46 @@ async function buildArchiveChannel(ch, force) {
         rows: ch.breaks.rows ?? 80,
         minSeconds: 5,
         maxSeconds: ch.breaks.maxSeconds ?? 240,
+        onProgress: archiveSteps(job, 'commercials'),
       });
     }
-    const old = cached || (await readCache(ch.id));
+    const old = cached || db.cache.get(ch.id);
     if (!tapes.length && old?.tapes?.length && !daily) {
       console.warn(`[rabbitears] ${ch.name}: search came back empty, keeping the old tapes`);
       ({ tapes, ads } = old);
+      job.finish(`Search came back empty; kept the ${tapes.length} tapes from last time`);
     } else {
-      await fs.writeFile(cachePath(ch.id), JSON.stringify({ builtAt: Date.now(), sig, tapes, ads, verdicts }));
+      db.cache.set(ch.id, { sig, tapes, ads, verdicts });
+      const kept = verdicts ? ` (Ollama kept ${tapes.length} of ${found})` : '';
+      job.finish(tapes.length ? `${tapes.length} tapes${kept}, ${ads.length} commercials` : 'No tapes found: the search may need changing');
     }
     console.log(`[rabbitears] ${ch.name}: ${tapes.length} tapes, ${ads.length} ads`);
   }
+  db.library.addTapes(ch.id, tapes);
   const kept = tapes.filter((t) => !noped(t.url));
   const pl = buildPlaylist(ch.id, kept.length ? kept : tapes, ads, { breakSeconds: ch.breaks?.seconds ?? 0, slotMinutes: ch.slotMinutes ?? 0 });
   pl.builtFor = day;
   return pl;
 }
 
-async function buildWeatherChannel(ch, force) {
+async function buildWeatherChannel(ch, force, job) {
   let music = [];
   if (ch.musicQuery) {
-    const cached = force ? null : await readCache(ch.id);
+    const cached = force ? null : db.cache.get(ch.id);
     const sig = JSON.stringify([ch.musicQuery]);
-    if (cached && cached.sig === sig && Date.now() - cached.builtAt < REFRESH_HOURS * 3600e3) music = cached.music;
-    else {
+    if (cached && cached.sig === sig && Date.now() - cached.builtAt < REFRESH_HOURS * 3600e3) {
+      music = cached.music || [];
+      job?.discard();
+    } else {
+      job = job || jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id });
+      job.start();
       console.log(`[rabbitears] gathering music for ${ch.name}…`);
-      music = await collectVideos(ch.musicQuery, { audio: true, rows: 30, minSeconds: 60, maxSeconds: 1800 });
-      await fs.writeFile(cachePath(ch.id), JSON.stringify({ builtAt: Date.now(), sig, music }));
+      music = await collectVideos(ch.musicQuery, { audio: true, rows: 30, minSeconds: 60, maxSeconds: 1800, onProgress: archiveSteps(job, 'music') });
+      db.cache.set(ch.id, { sig, music });
+      job.finish(`${music.length} music tracks`);
       console.log(`[rabbitears] ${ch.name}: ${music.length} tracks`);
     }
-  }
+  } else job?.discard();
   const pl = buildPlaylist(ch.id, music.map((m) => ({ ...m, blurb: '' })));
   pl.entries.forEach((e) => (e.kind = 'music'));
   pl.builtFor = today();
@@ -194,15 +194,17 @@ async function buildWeatherChannel(ch, force) {
 }
 
 function buildTapesChannel(ch) {
-  const pl = buildPlaylist(ch.id, myTapes.slice());
+  const pl = buildPlaylist(ch.id, db.myTapes.all());
   pl.builtFor = today();
   return pl;
 }
 
 // A station borrows tapes (and ads) from the channels each block names.
-async function buildStationChannel(ch) {
+async function buildStationChannel(ch, job) {
+  job?.start();
   const blocks = [];
   for (const [b, block] of ch.blocks.entries()) {
+    job?.step(`Putting together “${block.name || 'block'}”`, b, ch.blocks.length);
     const tapes = [];
     const ads = [];
     const seen = new Set();
@@ -219,26 +221,35 @@ async function buildStationChannel(ch) {
     }
     blocks.push(buildPlaylist(`${ch.id}:${b}`, tapes, ads, { slotMinutes: block.slotMinutes ?? 30 }));
   }
-  console.log(`[rabbitears] ${ch.name}: ${blocks.filter((x) => x.entries.length).length}/${blocks.length} blocks ready`);
+  const ready = blocks.filter((x) => x.entries.length).length;
+  job?.finish(`${ready} of ${blocks.length} blocks have tapes`);
+  console.log(`[rabbitears] ${ch.name}: ${ready}/${blocks.length} blocks ready`);
   return { channelId: ch.id, station: true, blocks, entries: [], length: 0, builtFor: today() };
 }
 
-async function buildChannel(ch, { force = false } = {}) {
+async function buildChannel(ch, { force = false, job = null } = {}) {
   let pl;
-  if (ch.type === 'station') pl = await buildStationChannel(ch);
-  else if (ch.type === 'cableguide') pl = { channelId: ch.id, entries: [], length: 0, builtFor: today() };
-  else if (ch.type === 'weather') pl = await buildWeatherChannel(ch, force);
-  else if (ch.type === 'tapes') pl = buildTapesChannel(ch);
-  else pl = await buildArchiveChannel(ch, force);
+  if (ch.type === 'station') pl = await buildStationChannel(ch, job);
+  else if (ch.type === 'cableguide' || ch.type === 'ondemand') {
+    job?.discard();
+    pl = { channelId: ch.id, entries: [], length: 0, builtFor: today() };
+  } else if (ch.type === 'weather') pl = await buildWeatherChannel(ch, force, job);
+  else if (ch.type === 'tapes') {
+    job?.discard();
+    pl = buildTapesChannel(ch);
+  } else pl = await buildArchiveChannel(ch, force, job);
   playlists.set(ch.id, pl);
   return pl;
 }
 
 function ensure(ch, opts) {
+  if (building.has(ch.id) && !opts?.force) opts?.job?.discard(); // already on it
   if (!building.has(ch.id) || opts?.force) {
     const p = buildChannel(ch, opts)
       .catch((err) => {
         console.error(`[rabbitears] ${ch.name} failed: ${err.message}`);
+        const j = jobs.forChannel(ch.id);
+        if (j) jobs.get(j.id)?.fail(err);
         return null;
       })
       .finally(() => building.delete(ch.id));
@@ -250,18 +261,16 @@ function ensure(ch, opts) {
 async function loadSignoffs() {
   const b = config.bedtime;
   if (!b?.signoffQuery) return;
-  const file = path.join(cacheDir, '_signoff.json');
-  try {
-    const c = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (c.sig === b.signoffQuery && Date.now() - c.builtAt < 30 * 86400e3) return (signoffs = c.clips);
-  } catch {}
-  try {
-    signoffs = await collectVideos(b.signoffQuery, { rows: 40, minSeconds: 20, maxSeconds: 600 });
-    await fs.writeFile(file, JSON.stringify({ builtAt: Date.now(), sig: b.signoffQuery, clips: signoffs }));
-    console.log(`[rabbitears] bedtime: ${signoffs.length} sign-off clips`);
-  } catch (err) {
-    console.warn(`[rabbitears] bedtime sign-offs skipped: ${err.message}`);
-  }
+  const c = db.cache.get('_signoff');
+  if (c && c.sig === b.signoffQuery && Date.now() - c.builtAt < 30 * 86400e3) return (signoffs = c.clips || []);
+  await jobs
+    .run('gather', 'Bedtime sign-off clips', {}, async (job) => {
+      signoffs = await collectVideos(b.signoffQuery, { rows: 40, minSeconds: 20, maxSeconds: 600, onProgress: archiveSteps(job, 'sign-offs') });
+      db.cache.set('_signoff', { sig: b.signoffQuery, clips: signoffs });
+      console.log(`[rabbitears] bedtime: ${signoffs.length} sign-off clips`);
+      return `${signoffs.length} sign-off clips`;
+    })
+    .catch((err) => console.warn(`[rabbitears] bedtime sign-offs skipped: ${err.message}`));
 }
 
 // Daily channels ("this day") rebuild after midnight.
@@ -396,7 +405,14 @@ function nowOn(ch, now = Date.now(), profile = '') {
   const pl = playlists.get(ch.id);
   if (!pl || !pl.entries.length) {
     if (ch.type !== 'tapes') ensure(ch);
-    return { ...base, mode: ch.type === 'tapes' ? 'empty' : 'building', current: null, showing: '' };
+    const j = jobs.forChannel(ch.id);
+    return {
+      ...base,
+      mode: ch.type === 'tapes' ? 'empty' : 'building',
+      current: null,
+      showing: '',
+      job: j ? { step: j.step, done: j.done, total: j.total, state: j.state } : null,
+    };
   }
   const at = locate(pl, now);
   const upcoming = airings(pl, at.startedAtMs, now + 4 * 3600e3, 40);
@@ -518,19 +534,24 @@ async function queryWorks(query) {
 
 async function refreshIdeas() {
   if (!(await aiAvailable())) throw new Error('Ollama is not reachable');
+  return jobs.run('ideas', 'Looking for channel ideas', {}, async (job) => {
+  job.step('Reading every tape title');
   const titles = new Set();
   for (const pl of playlists.values()) for (const e of pl.entries || []) if (e.kind === 'tape') titles.add(e.title);
   const sample = shuffleSample([...titles], 150);
   const existing = channels.map((c) => ({ name: c.name, blurb: c.blurb }));
+  job.step(`Ollama looking over ${sample.length} titles`);
   const found = await suggestChannels(existing, sample);
   const list = [];
-  for (const idea of found) {
+  for (const [i, idea] of found.entries()) {
+    job.step(`Checking each idea finds tapes`, i, found.length);
     if (await queryWorks(idea.query)) list.push({ ...idea, id: crypto.randomBytes(4).toString('hex') });
   }
-  ideas = { generatedAt: Date.now(), list };
-  await fs.writeFile(ideasFile, JSON.stringify(ideas, null, 1));
+  db.ideas.replace(list);
   console.log(`[ai] channel ideas: ${list.length}`);
-  return ideas;
+  job.finish(`${list.length} new channel ideas`);
+  return db.ideas.get();
+  });
 }
 function shuffleSample(arr, n) {
   const a = arr.slice();
@@ -542,14 +563,16 @@ function shuffleSample(arr, n) {
 }
 // Fresh ideas once a week.
 setInterval(() => {
-  if (Date.now() - (ideas.generatedAt || 0) > 7 * 86400e3 && playlists.size > 3) refreshIdeas().catch(() => {});
+  if (Date.now() - (db.ideas.get().generatedAt || 0) > 7 * 86400e3 && playlists.size > 3) refreshIdeas().catch(() => {});
 }, 3600e3);
 
 // ---------- announcer ----------
 const lineCache = new Map();
 async function announce(prompt) {
   let line = lineCache.get(prompt);
+  const job = line ? null : jobs.make('announcer', `Announcer: ${prompt.slice(0, 60)}`);
   if (!line) {
+    job.step('Ollama writing the line');
     line = prompt;
     if (await aiAvailable()) {
       try {
@@ -562,16 +585,83 @@ async function announce(prompt) {
   let audio = null;
   if (voiceAvailable()) {
     try {
+      job?.step('Piper recording it');
       const { id } = await speak(line, voiceDir);
       audio = `/api/voice/${id}.wav`;
     } catch (err) {
       console.warn(`[voice] ${err.message}`);
     }
   }
+  job?.finish(`“${line}”`);
   return { text: line, audio };
 }
 const spokenTime = (ms) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(':00', '').replace(/\s?[ap]\.?m\.?/i, '');
+
+// ---------- behind the scenes ----------
+function statusSnapshot() {
+  const running = jobs.live();
+  const now = running.find((j) => j.state === 'running');
+  const built = db.cache.builtTimes();
+  const counts = db.library.counts();
+  return {
+    serverTime: Date.now(),
+    version: VERSION,
+    now: now ? { label: now.label, step: now.step, done: now.done, total: now.total } : null,
+    services: {
+      archive: { requests: archiveStats.requests, errors: archiveStats.errors },
+      ollama: {
+        enabled: aiInfo.enabled,
+        url: aiInfo.url,
+        model: aiInfo.model,
+        reachable: aiStats.reachable,
+        calls: aiStats.calls,
+        avgSeconds: aiStats.calls ? Math.round(aiStats.ms / aiStats.calls / 100) / 10 : null,
+        errors: aiStats.errors,
+        lastError: aiStats.lastError,
+      },
+      voice: voiceAvailable(),
+    },
+    running,
+    recent: jobs.recent(40),
+    library: db.library.total(),
+    channels: channels.map((c) => ({ ...publicChannel(c), builtAt: built[c.id] || null, inLibrary: counts[c.id] || 0, offAir: !!offWindow(c, Date.now()) })),
+  };
+}
+
+// ---------- On Demand ----------
+function allowedChannels(profile) {
+  return new Set(channels.filter((c) => channelVisible(c, profile)).map((c) => c.id).concat([null]));
+}
+function vodItem(i) {
+  const h = db.history.get(i.url);
+  const ch = channels.find((c) => c.id === i.channelId);
+  return {
+    url: i.url,
+    title: i.title,
+    blurb: i.blurb || '',
+    year: i.year || null,
+    duration: i.duration || 0,
+    channel: ch ? { id: ch.id, num: String(ch.num).padStart(2, '0'), name: ch.name } : null,
+    position: h && h.position > 60 && h.position < (h.duration || i.duration) - 120 ? h.position : 0,
+  };
+}
+function onDemandMenu(profile) {
+  const allowed = allowedChannels(profile);
+  const counts = db.library.counts();
+  const cats = [];
+  const cont = db.library.continueWatching().filter((i) => allowed.has(i.channelId));
+  if (cont.length) cats.push({ id: 'continue', name: 'Continue watching', count: cont.length });
+  const liked = db.library.liked().filter((i) => allowed.has(i.channelId));
+  if (liked.length) cats.push({ id: 'liked', name: 'Liked', count: liked.length });
+  const mine = db.myTapes.all();
+  if (mine.length && (!profile || allowed.has('my-tapes'))) cats.push({ id: 'my-tapes', name: 'My Tapes', count: mine.length });
+  for (const c of channels) {
+    if (!counts[c.id] || !allowed.has(c.id)) continue;
+    cats.push({ id: c.id, name: c.name, num: String(c.num).padStart(2, '0'), icon: `/api/icons/${encodeURIComponent(c.id)}.svg`, count: counts[c.id] });
+  }
+  return { categories: cats };
+}
 
 // ---------- your own logos ----------
 // A channel's "logo" can be an image URL you've picked; it's downloaded once
@@ -599,7 +689,6 @@ async function fetchLogo(ch) {
 
 // ---------- my tapes ----------
 async function saveTapes() {
-  await fs.writeFile(tapesFile, JSON.stringify(myTapes, null, 1));
   for (const ch of channels.filter((c) => c.type === 'tapes')) ensure(ch, { force: true });
 }
 
@@ -649,7 +738,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
 };
 async function serveStatic(req, res, urlPath) {
-  let rel = urlPath === '/' ? '/index.html' : urlPath === '/remote' ? '/remote.html' : urlPath;
+  let rel = urlPath === '/' ? '/index.html' : urlPath === '/remote' ? '/remote.html' : urlPath === '/status' ? '/status.html' : urlPath;
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'forbidden' });
   try {
@@ -661,7 +750,7 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
-const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit', 'like', 'nope', 'facts', 'announcer', 'bug']);
+const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit', 'like', 'nope', 'facts', 'announcer', 'bug', 'ondemand', 'play', 'search']);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -750,20 +839,18 @@ const server = http.createServer(async (req, res) => {
 
     // My Tapes: "tape" whatever a channel is showing right now.
     if (a === 'tapes') {
-      if (!b && req.method === 'GET') return send(res, 200, { tapes: myTapes });
+      if (!b && req.method === 'GET') return send(res, 200, { tapes: db.myTapes.all() });
       if (!b && req.method === 'POST') {
         const { channelId } = await readBody(req);
         const ch = channels.find((x) => x.id === channelId);
         const tape = currentTape(ch);
         if (!tape) return send(res, 400, { error: 'nothing to tape' });
-        if (!myTapes.some((t) => t.url === tape.url)) {
-          myTapes.unshift({ id: tape.id, title: tape.title, blurb: tape.blurb || '', url: tape.url, duration: tape.duration, from: ch.name, tapedAt: Date.now() });
-          await saveTapes();
-        }
+        db.myTapes.add({ ...tape, from: ch.name });
+        await saveTapes();
         return send(res, 200, { ok: true, title: tape.title });
       }
       if (b && req.method === 'DELETE') {
-        myTapes = myTapes.filter((t) => t.id !== b);
+        db.myTapes.remove(b);
         await saveTapes();
         return send(res, 200, { ok: true });
       }
@@ -775,10 +862,7 @@ const server = http.createServer(async (req, res) => {
       const ch = channels.find((x) => x.id === channelId);
       const tape = currentTape(ch);
       if (!tape || !['up', 'down'].includes(vote)) return send(res, 400, { error: 'nothing to rate' });
-      const r = (ratings[tape.url] ||= { title: tape.title, channelId: ch.id, up: 0, down: 0 });
-      r[vote]++;
-      r.at = Date.now();
-      await fs.writeFile(ratingsFile, JSON.stringify(ratings, null, 1));
+      ratings[tape.url] = db.ratings.vote(tape.url, { title: tape.title, channelId: ch.id }, vote);
       if (vote === 'down' && noped(tape.url)) {
         // Drop it now from every channel that plays it (from cache: no Archive calls).
         for (const c of channels) {
@@ -814,16 +898,22 @@ const server = http.createServer(async (req, res) => {
       const ch = channels.find((x) => x.id === url.searchParams.get('channelId'));
       const tape = currentTape(ch);
       if (!tape) return send(res, 200, { url: null, facts: [] });
-      if (!facts[tape.url]) {
+      let list = db.facts.get(tape.url);
+      if (!list) {
         if (!(await aiAvailable())) return send(res, 200, { url: tape.url, facts: [] });
         try {
-          facts[tape.url] = await writeFacts(tape);
-          await fs.writeFile(factsFile, JSON.stringify(facts));
+          list = await jobs.run('facts', `Pop-up facts: ${tape.title}`, { channelId: ch.id }, async (job) => {
+            job.step('Ollama reading the description');
+            const f = await writeFacts(tape);
+            db.facts.set(tape.url, f);
+            job.finish(f.length ? `${f.length} facts` : 'Nothing solid in the description');
+            return f;
+          });
         } catch {
           return send(res, 200, { url: tape.url, facts: [] });
         }
       }
-      return send(res, 200, { url: tape.url, facts: facts[tape.url] });
+      return send(res, 200, { url: tape.url, facts: list });
     }
 
     // The announcer: a line for an Up Next card, a block change or bedtime.
@@ -856,7 +946,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Channel ideas from what the Archive turned up.
-    if (a === 'ideas' && !b && req.method === 'GET') return send(res, 200, ideas);
+    if (a === 'ideas' && !b && req.method === 'GET') return send(res, 200, db.ideas.get());
     if (a === 'ideas' && b === 'refresh' && req.method === 'POST') {
       try {
         return send(res, 200, await refreshIdeas());
@@ -865,10 +955,9 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (a === 'ideas' && b && (c === 'accept' || c === 'dismiss') && req.method === 'POST') {
-      const idea = ideas.list.find((i) => i.id === b);
+      const idea = db.ideas.get().list.find((i) => i.id === b);
       if (!idea) return send(res, 404, { error: 'no such idea' });
-      ideas.list = ideas.list.filter((i) => i.id !== b);
-      await fs.writeFile(ideasFile, JSON.stringify(ideas, null, 1));
+      db.ideas.remove(b);
       if (c === 'dismiss') return send(res, 200, { ok: true });
       const ch = await addChannel({ ...idea, made: 'idea' });
       return send(res, 200, { ok: true, channel: publicChannel(ch) });
@@ -880,15 +969,27 @@ const server = http.createServer(async (req, res) => {
       if (!text || String(text).trim().length < 3) return send(res, 400, { error: 'say what you want to watch' });
       if (!(await aiAvailable())) return send(res, 503, { error: 'Ollama is not reachable' });
       try {
-        let def = await channelFromSentence(String(text).slice(0, 300));
-        if (!(await queryWorks(def.query))) {
-          def = await channelFromSentence(`${text}\n(Your first search, ${def.query}, found nothing on the Archive. Make the query broader and simpler.)`);
-          if (!(await queryWorks(def.query))) return send(res, 422, { error: 'Couldn’t find tapes for that. Try something broader.' });
-        }
-        const ch = await addChannel({ ...def, made: String(text).slice(0, 200) });
+        const ch = await jobs.run('make', `Make a channel: “${String(text).slice(0, 60)}”`, {}, async (job) => {
+          job.step('Ollama planning the channel');
+          let def = await channelFromSentence(String(text).slice(0, 300));
+          job.step('Checking the search finds tapes');
+          if (!(await queryWorks(def.query))) {
+            job.step('Nothing found; asking Ollama for a broader search');
+            def = await channelFromSentence(`${text}\n(Your first search, ${def.query}, found nothing on the Archive. Make the query broader and simpler.)`);
+            job.step('Checking the new search');
+            if (!(await queryWorks(def.query))) {
+              const e = new Error('Couldn’t find tapes for that. Try something broader.');
+              e.status = 422;
+              throw e;
+            }
+          }
+          const added = await addChannel({ ...def, made: String(text).slice(0, 200) });
+          job.finish(`Added ${added.num} ${added.name}`);
+          return added;
+        });
         return send(res, 200, { ok: true, channel: publicChannel(ch) });
       } catch (err) {
-        return send(res, 500, { error: err.message });
+        return send(res, err.status || 500, { error: err.message });
       }
     }
     if (a === 'channels' && b && !c && req.method === 'DELETE') {
@@ -911,6 +1012,67 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=300' });
       return res.end(iconSvg(ch));
+    }
+
+    // ---------- behind the scenes ----------
+    if (a === 'status' && !b) return send(res, 200, statusSnapshot());
+    if (a === 'status' && b === 'events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write('retry: 3000\n\n');
+      const push = () => res.write(`event: status\ndata: ${JSON.stringify(statusSnapshot())}\n\n`);
+      push();
+      const off = jobs.onChange(push);
+      const tick = setInterval(push, 5000);
+      req.on('close', () => {
+        off();
+        clearInterval(tick);
+      });
+      return;
+    }
+    if (a === 'refresh-all' && req.method === 'POST') {
+      (async () => {
+        const queued = new Map(channels.map((ch) => [ch.id, jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id, queued: true })]));
+        for (const ch of channels) await ensure(ch, { force: true, job: queued.get(ch.id) });
+      })();
+      return send(res, 202, { ok: true });
+    }
+
+    // ---------- On Demand ----------
+    if (a === 'ondemand' && !b) return send(res, 200, onDemandMenu(profile));
+    if (a === 'ondemand' && b === 'search') {
+      const allowed = allowedChannels(profile);
+      const items = db.library.search(url.searchParams.get('q') || '', { limit: 80 }).filter((i) => allowed.has(i.channelId));
+      return send(res, 200, { title: `“${url.searchParams.get('q') || ''}”`, items: items.map(vodItem) });
+    }
+    if (a === 'ondemand' && b === 'progress' && req.method === 'POST') {
+      const { url: u, position, duration } = await readBody(req);
+      if (!u || !db.library.get(u)) return send(res, 404, { error: 'not in the library' });
+      if (duration && position > duration - 120) db.history.clear(u); // finished
+      else db.history.set(u, Number(position) || 0, Number(duration) || 0);
+      return send(res, 200, { ok: true });
+    }
+    if (a === 'ondemand' && b) {
+      const allowed = allowedChannels(profile);
+      const limit = Math.min(500, Number(url.searchParams.get('limit')) || 300);
+      let items = [];
+      let title = '';
+      if (b === 'continue') {
+        title = 'Continue watching';
+        items = db.library.continueWatching();
+      } else if (b === 'liked') {
+        title = 'Liked';
+        items = db.library.liked();
+      } else if (b === 'my-tapes') {
+        title = 'My Tapes';
+        items = db.myTapes.all().map((t) => db.library.get(t.url) || { url: t.url, title: t.title, blurb: t.blurb, duration: t.duration, channelId: null });
+      } else {
+        const ch = channels.find((x) => x.id === b);
+        if (!ch || !allowed.has(ch.id)) return send(res, 404, { error: 'no such category' });
+        title = ch.name;
+        items = db.library.byChannel(ch.id, { limit });
+      }
+      if (b !== 'my-tapes') items = items.filter((i) => allowed.has(i.channelId));
+      return send(res, 200, { title, items: items.map(vodItem) });
     }
 
     // Environment Canada watches and warnings, for the crawl.
@@ -981,6 +1143,7 @@ const server = http.createServer(async (req, res) => {
         if (!ch) return send(res, 404, { error: 'no such channel' });
         body.arg = ch.id;
       }
+      if (body.cmd === 'play' && !db.library.get(String(body.arg || ''))) return send(res, 404, { error: 'not in the library' });
       for (const r of s.clients) sendEvent(r, 'command', { cmd: body.cmd, arg: body.arg ?? null });
       return send(res, 200, { ok: true });
     }
@@ -999,7 +1162,10 @@ server.listen(PORT, () => {
   (async () => {
     const rank = (c) => (c.type === 'station' ? 2 : channelVisible(c, '') ? 0 : 1);
     const order = [...channels].sort((x, y) => rank(x) - rank(y));
-    for (const ch of order) await ensure(ch);
+    // Everything shows as queued straight away, so you can see what's coming.
+    const queued = new Map(order.map((ch) => [ch.id, jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id, queued: true })]));
+    for (const ch of order) await ensure(ch, { job: queued.get(ch.id) });
     await loadSignoffs();
+    jobs.trim();
   })();
 });

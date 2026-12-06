@@ -686,6 +686,8 @@ async function openGuide() {
   state.guideOpen = true;
   state.guideSel = state.index;
   $('guide').hidden = false;
+  tvEl.classList.add('guide-open'); // the picture shrinks into the preview box and keeps playing
+  clearBubbles();
   const from = Math.floor(serverNow() / 1800e3) * 1800e3;
   const to = from + 90 * 60e3;
   const times = $('grid-times');
@@ -766,6 +768,7 @@ function moveGuide(d) {
 function closeGuide() {
   state.guideOpen = false;
   $('guide').hidden = true;
+  tvEl.classList.remove('guide-open');
 }
 async function tuneById(id) {
   let i = state.channels.findIndex((c) => c.id === id);

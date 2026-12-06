@@ -14,6 +14,10 @@
     "feed": "https://weather.gc.ca/rss/weather/44.236_-76.501_e.xml",
     "everyMinutes": 15
   },
+  "announcer": {
+    "enabled": true,
+    "names": []
+  },
   "profiles": [
     {
       "id": "family",

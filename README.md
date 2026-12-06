@@ -75,6 +75,9 @@ channel is a good candidate if it's slow).
 | Tape it (to My Tapes) | R | Y | ● REC |
 | CRT look on/off | C | Select / View | CRT |
 | Mute, volume | M, + / − | | MUTE, VOL ± |
+| Like / nope this tape | U / N | RT / LT | ▲ LIKE / ▼ NOPE |
+| Pop-up facts on/off | V | L3 (stick click) | POP-UPS |
+| Announcer on/off | A | | ANNOUNCER |
 | Power (back to profiles) | O | | POWER |
 | Full screen | F | | |
 
@@ -112,6 +115,50 @@ the gaps. Shows are cut off when the next block starts, like real TV.
   { "name": "Daytime", "from": ["much", "born-89"] }
 ] }
 ```
+
+## Likes, nopes and Tonight's picks
+
+▲ LIKE and ▼ NOPE rate whatever's on. A nope'd tape is dropped from every
+channel straight away (the TV flips past it). Votes also go to Ollama when
+it reviews new uploads for that channel, so it leans toward what you like.
+The Cable Guide shows **Tonight's picks**: liked tapes and tapes on your
+favourite channels airing in the next few hours.
+
+## Pop-up facts
+
+V (or POP-UPS on the remote) turns on Pop-Up-Video-style bubbles: up to four
+short facts per tape, written by Ollama **only** from the uploader's
+description (no outside knowledge, so no made-up trivia). The first pops 40
+seconds after you tune in, then one every four minutes. Tapes without a real
+description get none. Facts are cached in `data/cache/facts.json`.
+
+## The announcer
+
+A booth announcer reads the Up Next cards ("Coming up at nine on Movie
+Night…"), Channel 6's block changes, and says goodnight when the kids'
+channels sign off. Ollama writes the lines from the schedule; Piper speaks
+them on the box's CPU (the image ships Piper and the `en_US-ryan-high`
+voice). The programme ducks under the voice. Without Ollama the line is a
+plain template; without Piper it's shown as text only.
+
+```json
+"announcer": { "enabled": true, "names": [] }
+```
+
+Put the kids' names in `names` and the goodnight is to them by name.
+
+## Make a channel / channel ideas
+
+On the phone remote, **Make a channel** takes a sentence: "a rainy Saturday
+at grandma's in 1994", "Christmas Eve 1996", "Much countdowns". Ollama turns
+it into an Archive search, the box checks it actually finds tapes (and asks
+again for something broader if not), adds it as channel 30+, and the TV tunes
+to it while the tapes gather.
+
+**Channel ideas**: once a week (or on LOOK FOR NEW IDEAS) Ollama looks over
+the titles the box has found and suggests up to five new channels, with a
+line on what it noticed. ADD IT or NO THANKS. Channels you made show a ✕ in
+the remote's list to remove them.
 
 ## Weather alerts
 
@@ -202,10 +249,14 @@ re-gathers one channel.
 - `GET /api/channels?profile=` · `GET /api/channels/:id/now` · `GET /api/guide?from=&to=&profile=`
 - `POST /api/channels/:id/refresh` · `POST /api/reload`
 - `GET /api/weather/:id` · `GET /api/alerts`
+- `POST /api/ratings {channelId, vote: up|down}` · `GET /api/picks?profile=`
+- `GET /api/facts?channelId=` · `GET /api/announce?channelId=&kind=upnext|block|goodnight`
+- `POST /api/make-channel {text}` · `DELETE /api/channels/:id` (channels you made)
+- `GET /api/ideas` · `POST /api/ideas/refresh` · `POST /api/ideas/:id/accept|dismiss`
 - `GET /api/tapes` · `POST /api/tapes {channelId}` · `DELETE /api/tapes/:id`
 - `GET /api/profiles` · `POST /api/profiles/:id/unlock {pin}`
 - `GET /api/screens` · `POST /api/screens/:id/command {cmd, arg}`
-  (`up down tune digit guide info ok back left right mute volup voldown power crt pause rewind forward live tape`;
+  (`up down tune digit guide info ok back left right mute volup voldown power crt pause rewind forward live tape like nope facts announcer`;
   `tune` takes a channel id, number or name)
 
 **For the rest of the House**

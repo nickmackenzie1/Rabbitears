@@ -24,6 +24,10 @@ const state = {
   failures: 0,
   shifted: false, // VCR: watching behind live
   crt: store.get('crt') === '1',
+  facts: store.get('facts') === '1',
+  announcer: store.get('announcer') !== '0',
+  lastBlocks: {},
+  goodnightFor: 0,
   screenId: store.get('screen') || `tv-${Math.random().toString(36).slice(2, 8)}`,
   name: params.get('name') || store.get('name') || 'TV',
 };
@@ -200,6 +204,7 @@ function hideLayers() {
   $('cableguide').hidden = true;
   tvEl.classList.remove('cg');
   clearTimeout(timers.end);
+  clearBubbles();
   stopWeather();
   toneOff();
   clearTimeout(timers.mode);
@@ -292,6 +297,60 @@ function stopWeather() {
   wxTimer = null;
 }
 
+// ---------- pop-up facts ----------
+let bubbleTimers = [];
+function clearBubbles() {
+  bubbleTimers.forEach(clearTimeout);
+  bubbleTimers = [];
+  $('bubbles').innerHTML = '';
+}
+const SPOTS = [
+  { left: '6vw', top: '14vh' }, { right: '6vw', top: '22vh' }, { left: '10vw', top: '52vh' }, { right: '9vw', top: '46vh' },
+];
+async function scheduleFacts(cur, seq) {
+  if (!state.facts || !cur || cur.kind !== 'tape') return;
+  const { body } = await api(`/api/facts?channelId=${encodeURIComponent(current().id)}`).catch(() => ({ body: {} }));
+  if (seq !== state.tuneSeq || body.url !== cur.url || !body.facts?.length) return;
+  // First one 40 seconds after tuning in (or after the tape starts), then every
+  // four minutes, as long as the tape lasts.
+  const first = Math.max(serverNow(), cur.startMs) + 40e3;
+  body.facts.forEach((text, i) => {
+    const at = first + i * 240e3;
+    if (at < cur.endMs - 15e3) bubbleTimers.push(setTimeout(() => showBubble(text, i), at - serverNow()));
+  });
+}
+function showBubble(text, i) {
+  if (state.guideOpen) return;
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  Object.assign(b.style, SPOTS[i % SPOTS.length]);
+  $('bubbles').appendChild(b);
+  bubbleTimers.push(setTimeout(() => b.classList.add('out'), 9000));
+  bubbleTimers.push(setTimeout(() => b.remove(), 9400));
+}
+
+// ---------- announcer ----------
+const booth = new Audio();
+async function announce(kind, seq, { after } = {}) {
+  if (!state.announcer) return after?.();
+  const { body } = await api(`/api/announce?channelId=${encodeURIComponent(current().id)}&kind=${kind}${state.profile ? `&profile=${encodeURIComponent(state.profile)}` : ''}`).catch(() => ({ body: {} }));
+  if (seq !== state.tuneSeq) return;
+  if (kind === 'upnext' && body.text) $('upnext-line').textContent = `“${body.text}”`;
+  if (!body.audio || video.muted) return after?.();
+  const before = video.volume;
+  booth.src = body.audio;
+  booth.volume = Math.min(1, before + 0.1);
+  video.volume = before * 0.3; // duck the programme under the voice
+  const done = () => {
+    video.volume = before;
+    after?.();
+  };
+  booth.onended = done;
+  booth.onerror = done;
+  booth.play().catch(done);
+}
+
 // ---------- cable guide channel ----------
 async function startCableGuide(now, seq) {
   $('cableguide').hidden = false;
@@ -318,6 +377,19 @@ async function startCableGuide(now, seq) {
   list.innerHTML = html + html; // twice, so the scroll loops seamlessly
   list.style.setProperty('--cg-time', `${Math.max(20, rows.length * 4)}s`);
   $('cg-clock').textContent = fmtClock(t);
+
+  api(`/api/picks${profileQuery()}`)
+    .then(({ body }) => {
+      if (seq !== state.tuneSeq) return;
+      const picks = body.picks || [];
+      $('cg-picks').innerHTML = picks.length
+        ? `<div class="eyebrow">Tonight's picks</div>${picks
+            .slice(0, 4)
+            .map((x) => `<div><span class="mono">${fmtClock(x.startMs, false)}</span>${esc(x.num)} · ${esc(x.title)}</div>`)
+            .join('')}`
+        : '';
+    })
+    .catch(() => {});
 
   const p = preview?.body;
   if (p?.channel) {
@@ -394,6 +466,12 @@ function playAt(cur, seq, { music = false, endTimer = true } = {}) {
   );
 }
 
+// The sign-off happened in the last ten minutes (so "goodnight" isn't said at 3 AM).
+function isFreshOffAir(now) {
+  const startedAgo = now.offAirStarted ? serverNow() - now.offAirStarted : Infinity;
+  return startedAgo < 10 * 60e3;
+}
+
 function retuneAt(ms, seq) {
   clearTimeout(timers.mode);
   timers.mode = setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), Math.max(500, ms - serverNow() + 300));
@@ -444,7 +522,11 @@ async function tune(index, { quiet = false } = {}) {
     staticOff();
     $('offair').hidden = false;
     $('offair-until').textContent = `Back on at ${fmtClock(now.offAirUntil)}`;
-    toneOn();
+    // Bedtime just started on a kids' channel: the announcer says goodnight first.
+    if (ch.bedtime && isFreshOffAir(now) && state.goodnightFor !== now.offAirUntil) {
+      state.goodnightFor = now.offAirUntil;
+      announce('goodnight', seq, { after: () => seq === state.tuneSeq && toneOn() });
+    } else toneOn();
     retuneAt(now.offAirUntil, seq);
   } else if (now.mode === 'empty') {
     staticOn();
@@ -461,10 +543,19 @@ async function tune(index, { quiet = false } = {}) {
     video.load();
     staticOff();
     $('upnext').hidden = false;
+    $('upnext-line').textContent = '';
     renderUpNext();
+    setTimeout(() => seq === state.tuneSeq && announce('upnext', seq), 1500);
     retuneAt(cur.endMs, seq);
   } else if (cur) {
     playAt(cur, seq);
+    scheduleFacts(cur, seq);
+    // Station block changes get an announcement, once per block.
+    if (now.block) {
+      const prev = state.lastBlocks[ch.id];
+      state.lastBlocks[ch.id] = now.block;
+      if (prev && prev !== now.block && cur.kind === 'tape' && serverNow() - cur.startMs < 120e3) announce('block', seq);
+    }
   }
   if (!quiet) showInfo();
 }
@@ -542,6 +633,17 @@ function goLive() {
   tune(state.index, { quiet: true });
   toast('LIVE', 1500);
 }
+async function rate(vote) {
+  const ch = current();
+  if (!ch) return;
+  const { status, body } = await post('/api/ratings', { channelId: ch.id, vote }).catch(() => ({ status: 0, body: {} }));
+  if (status !== 200) return toast('Nothing to rate here', 2000);
+  if (vote === 'up') return toast(`▲ LIKED  “${body.title}”`, 2500);
+  toast(`▼ NOPE  “${body.title}” won’t come back`, 2500);
+  const seq = state.tuneSeq;
+  setTimeout(() => seq === state.tuneSeq && tune(state.index), 2500); // flip past it
+}
+
 async function tapeIt() {
   const ch = current();
   if (!ch) return;
@@ -567,6 +669,7 @@ function applyCrt() {
 // ---------- guide ----------
 async function openGuide() {
   if (!state.power) return;
+  loadChannels(); // pick up channels made from the phone
   state.guideOpen = true;
   state.guideSel = state.index;
   $('guide').hidden = false;
@@ -650,8 +753,12 @@ function closeGuide() {
   state.guideOpen = false;
   $('guide').hidden = true;
 }
-function tuneById(id) {
-  const i = state.channels.findIndex((c) => c.id === id);
+async function tuneById(id) {
+  let i = state.channels.findIndex((c) => c.id === id);
+  if (i < 0) {
+    await loadChannels(); // a channel made since this TV turned on
+    i = state.channels.findIndex((c) => c.id === id);
+  }
   if (i >= 0) tune(i);
 }
 
@@ -703,12 +810,15 @@ async function pinDigit(d) {
 }
 
 async function loadChannels() {
+  const was = current()?.id;
   try {
     const { body } = await api(`/api/channels${profileQuery()}`);
     state.channels = body.channels || [];
   } catch {
-    state.channels = [];
+    return;
   }
+  const i = state.channels.findIndex((c) => c.id === was);
+  if (i >= 0) state.index = i;
 }
 
 async function powerOn(profileId = state.profile) {
@@ -809,6 +919,18 @@ function action(cmd, arg) {
     case 'right': return vcrForward();
     case 'live': return goLive();
     case 'tape': return tapeIt();
+    case 'like': return rate('up');
+    case 'nope': return rate('down');
+    case 'facts':
+      state.facts = !state.facts;
+      store.set('facts', state.facts ? '1' : '0');
+      if (!state.facts) clearBubbles();
+      else scheduleFacts(state.now?.current, state.tuneSeq);
+      return toast(state.facts ? 'POP-UP FACTS ON' : 'POP-UP FACTS OFF', 1500);
+    case 'announcer':
+      state.announcer = !state.announcer;
+      store.set('announcer', state.announcer ? '1' : '0');
+      return toast(state.announcer ? 'ANNOUNCER ON' : 'ANNOUNCER OFF', 1500);
     case 'fullscreen': return document.fullscreenElement ? document.exitFullscreen() : tvEl.requestFullscreen?.();
   }
 }
@@ -819,7 +941,7 @@ const KEYS = {
   ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', Escape: 'back', Backspace: 'back', BrowserBack: 'back',
   g: 'guide', i: 'info', ' ': 'info', m: 'mute', c: 'crt', p: 'pause', k: 'pause', MediaPlayPause: 'pause',
-  l: 'live', r: 'tape', f: 'fullscreen', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
+  l: 'live', r: 'tape', f: 'fullscreen', u: 'like', n: 'nope', v: 'facts', a: 'announcer', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
   MediaRewind: 'rewind', MediaFastForward: 'forward',
 };
 document.addEventListener('keydown', (e) => {
@@ -836,7 +958,7 @@ $('btn-down').addEventListener('click', () => action('down'));
 $('btn-guide').addEventListener('click', () => action('guide'));
 
 // ---------- game controller (Steam, Xbox, PlayStation pads) ----------
-const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'ok', 1: 'back', 2: 'info', 3: 'tape', 4: 'pause', 5: 'live', 9: 'guide', 8: 'crt' };
+const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'ok', 1: 'back', 2: 'info', 3: 'tape', 4: 'pause', 5: 'live', 6: 'nope', 7: 'like', 9: 'guide', 8: 'crt', 10: 'facts' };
 const padDown = new Set();
 (function pollPads() {
   for (const pad of navigator.getGamepads?.() || []) {

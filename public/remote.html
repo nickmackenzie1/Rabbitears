@@ -33,6 +33,17 @@ h2{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint
 .chs button{display:flex;align-items:center;gap:14px;text-align:left;padding:0 14px;border-color:var(--line)}
 .chs .n{font-family:'VT323',monospace;font-size:28px;color:var(--accent);width:34px}
 .msg{color:var(--faint);font-size:14px;min-height:20px;margin-top:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.make{display:flex;flex-direction:column;gap:8px}
+textarea{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:12px;resize:vertical}
+.ideas{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+.idea{background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:6px}
+.idea b{font-weight:500;font-size:18px}
+.idea p{margin:0;color:var(--dim);font-size:14px}
+.idea .why{color:var(--faint);font-style:italic}
+.idea .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.chs .ch{display:grid;grid-template-columns:1fr 56px;gap:6px}
+.chs .rm{min-height:56px;border-color:var(--line);color:var(--faint)}
 </style>
 </head>
 <body>
@@ -72,8 +83,28 @@ h2{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint
   <button data-cmd="live">LIVE</button>
   <button data-cmd="tape" aria-label="Tape this">● REC</button>
 </div>
-<div class="row"><button data-cmd="info">WHAT'S ON</button></div>
+<div class="row r2">
+  <button data-cmd="nope" aria-label="Thumbs down">▼ NOPE</button>
+  <button data-cmd="like" aria-label="Thumbs up">▲ LIKE</button>
+</div>
+<div class="row r3">
+  <button data-cmd="info">WHAT'S ON</button>
+  <button data-cmd="facts">POP-UPS</button>
+  <button data-cmd="announcer">ANNOUNCER</button>
+</div>
 <div id="msg" class="msg"></div>
+
+<h2>Make a channel</h2>
+<form id="make" class="make">
+  <label for="make-text" class="sr">Describe a channel</label>
+  <textarea id="make-text" rows="2" placeholder="A rainy Saturday at grandma's in 1994"></textarea>
+  <button class="primary" type="submit">MAKE IT</button>
+  <div id="make-msg" class="msg"></div>
+</form>
+
+<h2>Channel ideas</h2>
+<div id="ideas" class="ideas"></div>
+<button id="ideas-refresh" type="button" style="width:100%">LOOK FOR NEW IDEAS</button>
 
 <h2>Channels</h2>
 <div id="chs" class="chs"></div>
@@ -113,9 +144,87 @@ async function loadChannels(profile) {
     b.children[0].textContent = c.num;
     b.children[1].textContent = c.name;
     b.addEventListener('click', () => send('tune', c.id));
-    box.appendChild(b);
+    if (!c.custom) { box.appendChild(b); continue; }
+    // Channels you made can be removed.
+    const wrap = document.createElement('div');
+    wrap.className = 'ch';
+    const rm = document.createElement('button');
+    rm.className = 'rm';
+    rm.textContent = '✕';
+    rm.setAttribute('aria-label', `Remove ${c.name}`);
+    rm.addEventListener('click', async () => {
+      if (!confirm(`Remove ${c.name}?`)) return;
+      await fetch(`/api/channels/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+      chProfile = null;
+      refresh();
+    });
+    wrap.append(b, rm);
+    box.appendChild(wrap);
   }
 }
+
+// ---------- make a channel ----------
+$('make').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('make-text').value.trim();
+  if (!text) return;
+  $('make-msg').textContent = 'Asking the box… this takes a minute.';
+  const res = await fetch('/api/make-channel', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+  }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok) return ($('make-msg').textContent = body.error || 'Something went wrong.');
+  $('make-text').value = '';
+  $('make-msg').textContent = `Made ${body.channel.num} ${body.channel.name}. Tapes are on their way; tuning in.`;
+  chProfile = null;
+  refresh();
+  if (target) send('tune', body.channel.id);
+});
+
+// ---------- channel ideas ----------
+async function loadIdeas() {
+  const res = await fetch('/api/ideas').catch(() => null);
+  const { list = [] } = res ? await res.json() : {};
+  const box = $('ideas');
+  box.innerHTML = list.length ? '' : '<div class="msg">No ideas yet. The box looks once a week, or ask it now.</div>';
+  for (const idea of list) {
+    const el = document.createElement('div');
+    el.className = 'idea';
+    el.innerHTML = '<b></b><p></p><p class="why"></p><div class="acts"><button>NO THANKS</button><button class="primary">ADD IT</button></div>';
+    el.querySelector('b').textContent = idea.name;
+    el.querySelectorAll('p')[0].textContent = idea.blurb;
+    el.querySelectorAll('p')[1].textContent = idea.why;
+    const [no, yes] = el.querySelectorAll('.acts button');
+    no.addEventListener('click', () => ideaAction(idea.id, 'dismiss'));
+    yes.addEventListener('click', () => ideaAction(idea.id, 'accept'));
+    box.appendChild(el);
+  }
+}
+async function ideaAction(id, act) {
+  const res = await fetch(`/api/ideas/${id}/${act}`, { method: 'POST' }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (act === 'accept' && body.channel) {
+    $('msg').textContent = `Added ${body.channel.num} ${body.channel.name}.`;
+    chProfile = null;
+    refresh();
+  }
+  loadIdeas();
+}
+$('ideas-refresh').addEventListener('click', async () => {
+  $('ideas').innerHTML = '<div class="msg">Looking through the tapes… this can take a few minutes.</div>';
+  const res = await fetch('/api/ideas/refresh', { method: 'POST' }).catch(() => null);
+  if (!res || !res.ok) {
+    const body = res ? await res.json().catch(() => ({})) : {};
+    $('ideas').innerHTML = '';
+    const m = document.createElement('div');
+    m.className = 'msg';
+    m.textContent = body.error || 'Couldn’t get ideas right now.';
+    $('ideas').appendChild(m);
+    return;
+  }
+  loadIdeas();
+});
+loadIdeas();
 
 function render() {
   const sel = $('screen');

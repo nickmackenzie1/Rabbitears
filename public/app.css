@@ -180,3 +180,18 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .crawl-tag { flex: none; display: flex; align-items: center; padding: 0 20px; background: #000; color: #ffd24a; font-weight: 700; letter-spacing: .15em; font-size: 16px; }
 .crawl-track { flex: 1; overflow: hidden; display: flex; align-items: center; }
 .crawl-text { white-space: nowrap; font-size: 26px; font-weight: 500; padding-left: 100%; animation: ticker var(--crawl-time, 45s) linear 2; }
+
+/* ---------- pop-up facts ---------- */
+.bubbles { position: absolute; inset: 0; pointer-events: none; }
+.bubble { position: absolute; max-width: 30vw; background: #F2EEE6; color: #0b0b0b; border: 3px solid var(--accent); border-radius: 22px; padding: 14px 20px; font-size: clamp(18px, 1.7vw, 26px); font-weight: 500; line-height: 1.25; box-shadow: 0 6px 0 rgba(0,0,0,.35); animation: pop .35s cubic-bezier(.2,1.6,.4,1) both; }
+.bubble::after { content: ''; position: absolute; bottom: -16px; left: 36px; border: 10px solid transparent; border-top: 14px solid var(--accent); }
+.bubble.out { animation: popout .25s ease-in both; }
+@keyframes pop { from { transform: scale(.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes popout { to { transform: scale(.6); opacity: 0; } }
+
+/* ---------- announcer + picks ---------- */
+.upnext-line { font-size: 20px; font-style: italic; color: var(--accent); max-width: 760px; min-height: 1.4em; }
+.cg-picks { text-align: left; width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 6px; font-size: 16px; }
+.cg-picks .eyebrow { margin-bottom: 4px; }
+.cg-picks div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.cg-picks .mono { color: var(--accent); font-size: 22px; margin-right: 8px; }

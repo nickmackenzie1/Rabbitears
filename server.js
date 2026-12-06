@@ -5,9 +5,11 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectVideos } from './lib/archive.js';
+import { collectVideos, searchItems } from './lib/archive.js';
 import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js';
-import { aiInfo, aiAvailable, curateTapes } from './lib/ai.js';
+import { aiInfo, aiAvailable, curateTapes, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
+import { voiceAvailable, speak } from './lib/voice.js';
+import crypto from 'node:crypto';
 import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, offAirWindows } from './lib/clock.js';
 import { getForecast } from './lib/weather.js';
 import { stationAt } from './lib/station.js';
@@ -22,11 +24,18 @@ const VERSION = JSON.parse(await fs.readFile(path.join(here, 'package.json'), 'u
 
 const channelsFile = path.join(DATA, 'channels.json');
 const tapesFile = path.join(DATA, 'tapes.json');
+const ratingsFile = path.join(DATA, 'ratings.json');
+const ideasFile = path.join(DATA, 'ideas.json');
+const factsFile = path.join(DATA, 'cache', 'facts.json');
+const voiceDir = path.join(DATA, 'cache', 'voice');
 const cacheDir = path.join(DATA, 'cache');
 
 let config = { channels: [], bedtime: null, profiles: [] };
 let channels = [];
 let myTapes = []; // "taped" programmes, newest first
+let ratings = {}; // url -> { title, channelId, up, down, at }
+let ideas = { generatedAt: 0, list: [] };
+let facts = {}; // url -> [strings]
 const playlists = new Map(); // id -> playlist (+ builtFor)
 const building = new Map(); // id -> Promise
 let signoffs = []; // sign-off clips for bedtime
@@ -43,11 +52,33 @@ async function loadChannels() {
   channels = (config.channels || [])
     .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
     .sort((a, b) => Number(a.num) - Number(b.num));
-  try {
-    myTapes = JSON.parse(await fs.readFile(tapesFile, 'utf8'));
-  } catch {
-    myTapes = [];
+  const readJson = async (f, d) => {
+    try {
+      return JSON.parse(await fs.readFile(f, 'utf8'));
+    } catch {
+      return d;
+    }
+  };
+  myTapes = await readJson(tapesFile, []);
+  ratings = await readJson(ratingsFile, {});
+  ideas = await readJson(ideasFile, { generatedAt: 0, list: [] });
+  facts = await readJson(factsFile, {});
+}
+
+// ---------- ratings ----------
+const noped = (url) => {
+  const r = ratings[url];
+  return !!r && r.down > r.up;
+};
+function taste(channelId) {
+  const liked = [];
+  const disliked = [];
+  for (const r of Object.values(ratings)) {
+    if (r.channelId !== channelId) continue;
+    if (r.up > r.down) liked.push(r.title);
+    else if (r.down > r.up) disliked.push(r.title);
   }
+  return { liked, disliked };
 }
 
 const today = () => localParts(Date.now()).date;
@@ -113,7 +144,7 @@ async function buildArchiveChannel(ch, force) {
     let verdicts = null;
     if (tapes.length && ch.ai !== false && (await aiAvailable())) {
       const previous = cached?.verdicts || {};
-      ({ tapes, verdicts } = await curateTapes(ch, tapes, previous));
+      ({ tapes, verdicts } = await curateTapes(ch, tapes, previous, console.log, taste(ch.id)));
     } else if (aiInfo.enabled && ch.ai !== false && tapes.length) {
       console.log(`[ai] Ollama not reachable at ${aiInfo.url}; using raw Archive titles`);
     }
@@ -135,7 +166,8 @@ async function buildArchiveChannel(ch, force) {
     }
     console.log(`[rabbitears] ${ch.name}: ${tapes.length} tapes, ${ads.length} ads`);
   }
-  const pl = buildPlaylist(ch.id, tapes, ads, { breakSeconds: ch.breaks?.seconds ?? 0, slotMinutes: ch.slotMinutes ?? 0 });
+  const kept = tapes.filter((t) => !noped(t.url));
+  const pl = buildPlaylist(ch.id, kept.length ? kept : tapes, ads, { breakSeconds: ch.breaks?.seconds ?? 0, slotMinutes: ch.slotMinutes ?? 0 });
   pl.builtFor = day;
   return pl;
 }
@@ -178,7 +210,7 @@ async function buildStationChannel(ch) {
       if (!src || src.type) continue; // only plain Archive channels
       const spl = playlists.get(id) || (await ensure(src));
       for (const e of spl?.entries || []) {
-        if (seen.has(e.url)) continue;
+        if (seen.has(e.url) || noped(e.url)) continue;
         seen.add(e.url);
         if (e.kind === 'tape') tapes.push(e);
         else if (e.kind === 'break') ads.push(e);
@@ -255,6 +287,8 @@ function publicChannel(ch) {
     tapes: pl ? (pl.station ? pl.blocks : [pl]).reduce((n, x) => n + x.entries.filter((e) => e.kind === 'tape').length, 0) : 0,
     bedtime: onBedtime(ch),
     hours: ch.hours || null,
+    custom: !!ch.custom,
+    made: ch.made || null,
   };
 }
 
@@ -303,9 +337,10 @@ function nowOn(ch, now = Date.now(), profile = '') {
           current: { kind: 'signoff', title: 'Sign-off', url: clip.url, startMs: w.startMs, endMs: w.startMs + clip.duration * 1000, offset: into },
           showing: 'Sign-off',
           offAirUntil: w.endMs,
+          offAirStarted: w.startMs,
         };
       }
-      return { ...base, mode: 'offair', showing: 'Off the air', offAirUntil: w.endMs, current: null };
+      return { ...base, mode: 'offair', showing: 'Off the air', offAirUntil: w.endMs, offAirStarted: w.startMs, current: null };
     }
   }
 
@@ -417,6 +452,124 @@ function guideSlots(ch, from, to) {
   return out;
 }
 
+// The programme (not ad or card) a channel is on right now.
+function currentTape(ch, now = Date.now()) {
+  if (!ch || ch.type === 'weather' || ch.type === 'cableguide') return null;
+  if (ch.type === 'station') {
+    const x = stationNow(ch, now);
+    return x?.entry.kind === 'tape' ? x.entry : null;
+  }
+  const pl = playlists.get(ch.id);
+  if (!pl || !pl.entries.length) return null;
+  const at = locate(pl, now);
+  return at.entry.kind === 'tape' ? at.entry : [...pl.entries.slice(0, at.index + 1)].reverse().find((e) => e.kind === 'tape') || null;
+}
+
+// ---------- adding channels (from a sentence or an idea) ----------
+async function addChannel(def) {
+  const raw = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
+  const list = Array.isArray(raw) ? raw : raw.channels;
+  const used = new Set(list.map((c) => Number(c.num)));
+  let num = 30;
+  while (used.has(num)) num++;
+  let id = `custom-${def.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'channel'}`;
+  while (list.some((c) => c.id === id)) id += '-2';
+  const ch = {
+    id,
+    num,
+    call: def.call,
+    name: def.name,
+    blurb: def.blurb,
+    query: def.query,
+    minMinutes: def.minMinutes,
+    ...(def.adsQuery ? { breaks: { query: def.adsQuery, seconds: 90, maxSeconds: 120 } } : {}),
+    custom: true,
+    made: def.made,
+  };
+  list.push(ch);
+  await fs.writeFile(channelsFile, JSON.stringify(raw, null, 2));
+  await loadChannels();
+  const added = channels.find((c) => c.id === id);
+  ensure(added);
+  return added;
+}
+async function removeChannel(id) {
+  const raw = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
+  const list = Array.isArray(raw) ? raw : raw.channels;
+  const i = list.findIndex((c) => c.id === id && c.custom);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  await fs.writeFile(channelsFile, JSON.stringify(raw, null, 2));
+  playlists.delete(id);
+  await loadChannels();
+  return true;
+}
+// Does an Archive query find anything at all?
+async function queryWorks(query) {
+  try {
+    return (await searchItems(query, { rows: 3 })).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function refreshIdeas() {
+  if (!(await aiAvailable())) throw new Error('Ollama is not reachable');
+  const titles = new Set();
+  for (const pl of playlists.values()) for (const e of pl.entries || []) if (e.kind === 'tape') titles.add(e.title);
+  const sample = shuffleSample([...titles], 150);
+  const existing = channels.map((c) => ({ name: c.name, blurb: c.blurb }));
+  const found = await suggestChannels(existing, sample);
+  const list = [];
+  for (const idea of found) {
+    if (await queryWorks(idea.query)) list.push({ ...idea, id: crypto.randomBytes(4).toString('hex') });
+  }
+  ideas = { generatedAt: Date.now(), list };
+  await fs.writeFile(ideasFile, JSON.stringify(ideas, null, 1));
+  console.log(`[ai] channel ideas: ${list.length}`);
+  return ideas;
+}
+function shuffleSample(arr, n) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+}
+// Fresh ideas once a week.
+setInterval(() => {
+  if (Date.now() - (ideas.generatedAt || 0) > 7 * 86400e3 && playlists.size > 3) refreshIdeas().catch(() => {});
+}, 3600e3);
+
+// ---------- announcer ----------
+const lineCache = new Map();
+async function announce(prompt) {
+  let line = lineCache.get(prompt);
+  if (!line) {
+    line = prompt;
+    if (await aiAvailable()) {
+      try {
+        line = (await writeAnnouncerLine(prompt)) || prompt;
+      } catch {}
+    }
+    lineCache.set(prompt, line);
+    if (lineCache.size > 500) lineCache.delete(lineCache.keys().next().value);
+  }
+  let audio = null;
+  if (voiceAvailable()) {
+    try {
+      const { id } = await speak(line, voiceDir);
+      audio = `/api/voice/${id}.wav`;
+    } catch (err) {
+      console.warn(`[voice] ${err.message}`);
+    }
+  }
+  return { text: line, audio };
+}
+const spokenTime = (ms) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(':00', '').replace(/\s?[ap]\.?m\.?/i, '');
+
 // ---------- my tapes ----------
 async function saveTapes() {
   await fs.writeFile(tapesFile, JSON.stringify(myTapes, null, 1));
@@ -479,7 +632,7 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
-const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit']);
+const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit', 'like', 'nope', 'facts', 'announcer']);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -572,15 +725,7 @@ const server = http.createServer(async (req, res) => {
       if (!b && req.method === 'POST') {
         const { channelId } = await readBody(req);
         const ch = channels.find((x) => x.id === channelId);
-        const pl = ch && playlists.get(ch.id);
-        let tape = null;
-        if (ch?.type === 'station') {
-          const x = stationNow(ch, Date.now());
-          tape = x?.entry.kind === 'tape' ? x.entry : null;
-        } else if (pl && pl.entries.length && ch.type !== 'weather') {
-          const at = locate(pl, Date.now());
-          tape = at.entry.kind === 'tape' ? at.entry : [...pl.entries.slice(0, at.index + 1)].reverse().find((e) => e.kind === 'tape');
-        }
+        const tape = currentTape(ch);
         if (!tape) return send(res, 400, { error: 'nothing to tape' });
         if (!myTapes.some((t) => t.url === tape.url)) {
           myTapes.unshift({ id: tape.id, title: tape.title, blurb: tape.blurb || '', url: tape.url, duration: tape.duration, from: ch.name, tapedAt: Date.now() });
@@ -593,6 +738,133 @@ const server = http.createServer(async (req, res) => {
         await saveTapes();
         return send(res, 200, { ok: true });
       }
+    }
+
+    // Thumbs up / down on whatever a channel is showing.
+    if (a === 'ratings' && req.method === 'POST') {
+      const { channelId, vote } = await readBody(req);
+      const ch = channels.find((x) => x.id === channelId);
+      const tape = currentTape(ch);
+      if (!tape || !['up', 'down'].includes(vote)) return send(res, 400, { error: 'nothing to rate' });
+      const r = (ratings[tape.url] ||= { title: tape.title, channelId: ch.id, up: 0, down: 0 });
+      r[vote]++;
+      r.at = Date.now();
+      await fs.writeFile(ratingsFile, JSON.stringify(ratings, null, 1));
+      if (vote === 'down' && noped(tape.url)) {
+        // Drop it now from every channel that plays it (from cache: no Archive calls).
+        for (const c of channels) {
+          const pl = playlists.get(c.id);
+          const has = pl && (pl.station ? pl.blocks : [pl]).some((x) => x.entries.some((e) => e.url === tape.url));
+          if (has) ensure(c);
+        }
+      }
+      return send(res, 200, { ok: true, title: tape.title, vote });
+    }
+
+    // Tonight's picks: liked tapes and the most-liked channels, over the next few hours.
+    if (a === 'picks') {
+      const now = Date.now();
+      const likes = {};
+      for (const r of Object.values(ratings)) likes[r.channelId] = (likes[r.channelId] || 0) + r.up - r.down;
+      const picks = [];
+      for (const ch of channels.filter((c) => channelVisible(c, profile))) {
+        for (const s of guideSlots(ch, now, now + 5 * 3600e3)) {
+          if (s.kind !== 'tape' || s.startMs < now - 5 * 60e3) continue;
+          const r = Object.values(ratings).find((x) => x.title === s.title);
+          if (r && r.down > r.up) continue;
+          const score = (r ? (r.up - r.down) * 10 : 0) + (likes[ch.id] || 0);
+          if (score > 0) picks.push({ score, num: String(ch.num).padStart(2, '0'), channelId: ch.id, channel: ch.name, title: s.title, startMs: s.startMs });
+        }
+      }
+      picks.sort((x, y) => y.score - x.score || x.startMs - y.startMs);
+      return send(res, 200, { picks: picks.slice(0, 6) });
+    }
+
+    // Pop-up facts for what's on, written from the uploader's description only.
+    if (a === 'facts') {
+      const ch = channels.find((x) => x.id === url.searchParams.get('channelId'));
+      const tape = currentTape(ch);
+      if (!tape) return send(res, 200, { url: null, facts: [] });
+      if (!facts[tape.url]) {
+        if (!(await aiAvailable())) return send(res, 200, { url: tape.url, facts: [] });
+        try {
+          facts[tape.url] = await writeFacts(tape);
+          await fs.writeFile(factsFile, JSON.stringify(facts));
+        } catch {
+          return send(res, 200, { url: tape.url, facts: [] });
+        }
+      }
+      return send(res, 200, { url: tape.url, facts: facts[tape.url] });
+    }
+
+    // The announcer: a line for an Up Next card, a block change or bedtime.
+    if (a === 'announce') {
+      if (config.announcer?.enabled === false) return send(res, 200, { text: '', audio: null });
+      const ch = channels.find((x) => x.id === url.searchParams.get('channelId'));
+      if (!ch) return send(res, 404, { error: 'no such channel' });
+      const kind = url.searchParams.get('kind');
+      const n = nowOn(ch, Date.now(), profile);
+      let prompt = '';
+      if (kind === 'upnext' && n.current?.kind === 'upnext') {
+        prompt = `Coming up at ${spokenTime(n.current.endMs)} on ${ch.name}: ${n.current.nextTitle}.${n.current.nextBlurb ? ` ${n.current.nextBlurb}` : ''}`;
+      } else if (kind === 'block' && n.block) {
+        prompt = `You're watching ${ch.name}. Now: ${n.block}${n.showing ? `, starting with ${n.showing}` : ''}.`;
+      } else if (kind === 'goodnight') {
+        const names = (config.announcer?.names || []).filter(Boolean);
+        prompt = `That's all for tonight on ${ch.name}. Goodnight${names.length ? `, ${names.join(' and ')}` : ', kids'}! Sleep tight, and we'll see you in the morning.`;
+      }
+      if (!prompt) return send(res, 200, { text: '', audio: null });
+      return send(res, 200, await announce(prompt));
+    }
+    if (a === 'voice' && b && /^[0-9a-f]{16}\.wav$/.test(b)) {
+      try {
+        const body = await fs.readFile(path.join(voiceDir, b));
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'max-age=86400' });
+        return res.end(body);
+      } catch {
+        return send(res, 404, { error: 'not found' });
+      }
+    }
+
+    // Channel ideas from what the Archive turned up.
+    if (a === 'ideas' && !b && req.method === 'GET') return send(res, 200, ideas);
+    if (a === 'ideas' && b === 'refresh' && req.method === 'POST') {
+      try {
+        return send(res, 200, await refreshIdeas());
+      } catch (err) {
+        return send(res, 503, { error: err.message });
+      }
+    }
+    if (a === 'ideas' && b && (c === 'accept' || c === 'dismiss') && req.method === 'POST') {
+      const idea = ideas.list.find((i) => i.id === b);
+      if (!idea) return send(res, 404, { error: 'no such idea' });
+      ideas.list = ideas.list.filter((i) => i.id !== b);
+      await fs.writeFile(ideasFile, JSON.stringify(ideas, null, 1));
+      if (c === 'dismiss') return send(res, 200, { ok: true });
+      const ch = await addChannel({ ...idea, made: 'idea' });
+      return send(res, 200, { ok: true, channel: publicChannel(ch) });
+    }
+
+    // A channel from a sentence: "a rainy Saturday at grandma's in 1994".
+    if (a === 'make-channel' && req.method === 'POST') {
+      const { text } = await readBody(req);
+      if (!text || String(text).trim().length < 3) return send(res, 400, { error: 'say what you want to watch' });
+      if (!(await aiAvailable())) return send(res, 503, { error: 'Ollama is not reachable' });
+      try {
+        let def = await channelFromSentence(String(text).slice(0, 300));
+        if (!(await queryWorks(def.query))) {
+          def = await channelFromSentence(`${text}\n(Your first search, ${def.query}, found nothing on the Archive. Make the query broader and simpler.)`);
+          if (!(await queryWorks(def.query))) return send(res, 422, { error: 'Couldn’t find tapes for that. Try something broader.' });
+        }
+        const ch = await addChannel({ ...def, made: String(text).slice(0, 200) });
+        return send(res, 200, { ok: true, channel: publicChannel(ch) });
+      } catch (err) {
+        return send(res, 500, { error: err.message });
+      }
+    }
+    if (a === 'channels' && b && !c && req.method === 'DELETE') {
+      const removed = await removeChannel(b);
+      return send(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'only channels you made can be removed' });
     }
 
     // Environment Canada watches and warnings, for the crawl.

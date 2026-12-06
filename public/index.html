@@ -22,6 +22,7 @@
     <div id="upnext-title" class="upnext-title"></div>
     <div id="upnext-blurb" class="upnext-blurb"></div>
     <div id="upnext-count" class="mono dim"></div>
+    <div id="upnext-line" class="upnext-line"></div>
   </section>
 
   <!-- Bedtime test pattern -->
@@ -54,7 +55,10 @@
         <div id="cg-preview-label" class="cg-label"></div>
       </div>
       <div class="cg-screen"></div>
-      <div class="cg-side cg-right"><div class="dim">Preview changes every minute</div></div>
+      <div class="cg-side cg-right">
+        <div id="cg-picks" class="cg-picks"></div>
+        <div class="dim">Preview changes every minute</div>
+      </div>
     </div>
     <div class="cg-listings"><div id="cg-list" class="cg-list"></div></div>
   </section>
@@ -69,6 +73,7 @@
 
   <div id="crawl" class="crawl" hidden><div class="crawl-tag">WEATHER ALERT</div><div class="crawl-track"><div id="crawl-text" class="crawl-text"></div></div></div>
   <div id="vcr" class="vcr mono" hidden></div>
+  <div id="bubbles" class="bubbles" aria-live="polite"></div>
   <div id="toast" class="toast fade"></div>
 
   <div id="onair" class="onair fade"><span class="dot"></span>On air</div>

@@ -1,6 +1,6 @@
 {
   "name": "rabbitears",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A fake cable box for old TV broadcasts on the Internet Archive. Part of the House.",
   "type": "module",
   "private": true,

@@ -574,6 +574,7 @@ async function tune(index, { quiet = false } = {}) {
 }
 
 video.addEventListener('ended', () => {
+  if (state.vod) return leaveVod();
   // The file can end a moment before the schedule says it does; wait for the schedule.
   const seq = state.tuneSeq;
   const end = state.shifted ? 0 : state.now?.current?.endMs ?? 0;
@@ -895,7 +896,34 @@ function setVolume(d) {
   toast(`VOL ${'▮'.repeat(Math.round(video.volume * 10))}${'▯'.repeat(10 - Math.round(video.volume * 10))}`, 1500);
 }
 
+// On Demand (from the phone): play a programme from the start; Back or a channel change returns to live.
+function playVod(url) {
+  state.tuneSeq++;
+  hideLayers();
+  staticOff();
+  state.vod = url;
+  state.shifted = false;
+  video.style.visibility = 'visible';
+  video.src = url;
+  video.play().catch(() => {});
+  toast('ON DEMAND', 2000);
+}
+function leaveVod() {
+  state.vod = null;
+  tune(state.index);
+}
+
 function action(cmd, arg) {
+  if (state.vod && state.power) {
+    if (cmd === 'pause') return video.paused ? video.play() : video.pause();
+    if (cmd === 'left' || cmd === 'rewind') return (video.currentTime = Math.max(0, video.currentTime - 10));
+    if (cmd === 'right' || cmd === 'forward') return (video.currentTime += 30);
+    if (['back', 'live', 'up', 'down', 'guide', 'tune', 'digit'].includes(cmd)) {
+      state.vod = null;
+      if (cmd === 'back' || cmd === 'live') return tune(state.index);
+    }
+  }
+  if (cmd === 'play' && state.power) return playVod(String(arg));
   if (!state.power) {
     if (pinFor) {
       if (cmd === 'digit') pinDigit(String(arg));

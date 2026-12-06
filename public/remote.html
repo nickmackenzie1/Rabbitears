@@ -95,6 +95,13 @@ textarea{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);bo
 </div>
 <div id="msg" class="msg"></div>
 
+<h2>On Demand</h2>
+<div class="make">
+  <select id="vod-cat" aria-label="On Demand category" style="max-width:100%;width:100%"></select>
+  <input id="vod-q" placeholder="Search everything" style="font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:12px">
+  <div id="vod-items" class="chs"></div>
+</div>
+
 <h2>Make a channel</h2>
 <form id="make" class="make">
   <label for="make-text" class="sr">Describe a channel</label>
@@ -211,6 +218,34 @@ async function ideaAction(id, act) {
     refresh();
   }
   loadIdeas();
+
+// ---------- On Demand: pick here, plays on the TV ----------
+async function vodShow(path) {
+  const res = await fetch(path).catch(() => null);
+  const { items = [] } = res ? await res.json() : {};
+  const box = $('vod-items');
+  box.innerHTML = items.length ? '' : '<div class="msg">Nothing here.</div>';
+  for (const it of items.slice(0, 150)) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span></span>';
+    b.firstChild.textContent = `${it.title}${it.year ? ` · ${it.year}` : ''}${it.duration ? ` · ${Math.round(it.duration / 60)} min` : ''}`;
+    b.addEventListener('click', () => send('play', it.url));
+    box.appendChild(b);
+  }
+}
+(async () => {
+  const res = await fetch('/api/ondemand').catch(() => null);
+  const { categories = [] } = res ? await res.json() : {};
+  const sel = $('vod-cat');
+  sel.innerHTML = '<option value="">Pick a channel…</option>' + categories.map((c) => `<option value="${c.id}">${c.name} (${c.count})</option>`).join('');
+  sel.addEventListener('change', () => sel.value && vodShow(`/api/ondemand/${encodeURIComponent(sel.value)}`));
+  let t;
+  $('vod-q').addEventListener('input', (e) => {
+    clearTimeout(t);
+    const q = e.target.value.trim();
+    t = setTimeout(() => q.length > 1 && vodShow(`/api/ondemand/search?q=${encodeURIComponent(q)}`), 400);
+  });
+})();
 }
 $('ideas-refresh').addEventListener('click', async () => {
   $('ideas').innerHTML = '<div class="msg">Looking through the tapes… this can take a few minutes.</div>';

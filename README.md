@@ -53,8 +53,8 @@ channel is a good candidate if it's slow).
 | 14 | Local Forecast | Amherstview conditions and 5-day forecast (Open-Meteo), music from the Archive |
 | 15 | Sunday Night Animation | Simpsons, King of the Hill, Futurama, Family Guy era with the ads; shows start on the half hour |
 | 19 | Born in '89 | |
-| 23 | After Dark | Teletoon at Night, The Detour, Adult Swim; only on the air 9 PM – 5 AM |
 | 21 | '90s Commercials | |
+| 23 | After Dark | Teletoon at Night, The Detour, Adult Swim; only on the air 9 PM – 5 AM |
 | 25 | Christmas TV | only listed 20 Nov – 2 Jan |
 | 99 | My Tapes | everything you've taped, on a loop |
 

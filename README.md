@@ -56,17 +56,17 @@ start), then `curl -X POST http://localhost:8790/api/reload`.
 
 ```json
 {
-  "id": "saturday-80s",          // unique, used in URLs and cache
+  "id": "saturday-90s",          // unique, used in URLs and cache
   "num": 3,                      // channel number on the remote
   "call": "TOON",                // short call letters under the number
-  "name": "Saturday Morning '80s",
+  "name": "Saturday Morning '90s",
   "blurb": "One line for the guide.",
-  "query": "\"saturday morning\" AND commercials AND year:[1980 TO 1989]",
+  "query": "\"saturday morning\" AND commercials AND year:[1992 TO 2000]",
   "collection": "vhsvault",      // optional: limit to one Archive collection
   "rows": 60,                    // how many Archive items to pull
   "minMinutes": 10,              // skip clips shorter than this
   "breaks": {                    // optional filler between tapes
-    "query": "subject:(commercials) AND year:[1980 TO 1989]",
+    "query": "subject:(commercials) AND year:[1992 TO 2000]",
     "seconds": 90,               // at least this much filler per break
     "maxSeconds": 120            // ignore filler clips longer than this
   }

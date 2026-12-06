@@ -239,3 +239,6 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 
 .power-home { position: absolute; bottom: 5vh; color: var(--faint); font-size: 15px; text-decoration: none; letter-spacing: .05em; }
 .power-home:hover { color: var(--accent); }
+
+.vod-item { position: relative; padding-left: 150px; min-height: 96px; }
+.vod-item .th { position: absolute; left: 14px; top: 12px; width: 120px; height: 72px; object-fit: cover; background: #121110; }

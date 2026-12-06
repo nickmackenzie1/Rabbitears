@@ -695,6 +695,7 @@ function vodItem(i) {
     url: i.url,
     title: i.title,
     blurb: i.blurb || '',
+    thumb: i.itemId ? `https://archive.org/services/img/${encodeURIComponent(i.itemId)}` : null,
     year: i.year || null,
     duration: i.duration || 0,
     channel: ch ? { id: ch.id, num: String(ch.num).padStart(2, '0'), name: ch.name } : null,

@@ -1001,6 +1001,7 @@ function renderVod() {
             .filter(Boolean).join(' · ');
           const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
           return `<div class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
+            ${it.thumb ? `<img class="th" src="${esc(it.thumb)}" alt="" loading="lazy">` : ''}
             <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
             ${i === vod.ii && it.blurb ? `<div class="b">${esc(it.blurb)}</div>` : ''}
             ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</div>`;

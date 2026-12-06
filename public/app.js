@@ -2,34 +2,54 @@
 const $ = (id) => document.getElementById(id);
 const video = $('video');
 const tvEl = $('tv');
+const params = new URLSearchParams(location.search);
+
+const store = {
+  get(k, d = null) { try { return localStorage.getItem(`rabbitears.${k}`) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(`rabbitears.${k}`, v); } catch {} },
+};
 
 const state = {
+  power: false,
+  profiles: [],
+  profile: store.get('profile', ''),
   channels: [],
   index: 0,
-  skew: 0, // serverTime - local time
-  now: null, // last /now response
+  skew: 0,
+  now: null,
   tuneSeq: 0,
   guideOpen: false,
   guideSel: 0,
   digits: '',
   failures: 0,
+  shifted: false, // VCR: watching behind live
+  crt: store.get('crt') === '1',
+  screenId: store.get('screen') || `tv-${Math.random().toString(36).slice(2, 8)}`,
+  name: params.get('name') || store.get('name') || 'TV',
 };
+store.set('screen', state.screenId);
+store.set('name', state.name);
 
 const serverNow = () => Date.now() + state.skew;
 const pad = (n) => String(n).padStart(2, '0');
+const current = () => state.channels[state.index];
 
-function fmtClock(ms) {
+function fmtClock(ms, withAmPm = true) {
   const d = new Date(ms);
   let h = d.getHours();
   const ampm = h >= 12 ? 'PM' : 'AM';
   h = h % 12 || 12;
-  return `${h}:${pad(d.getMinutes())} ${ampm}`;
+  return `${h}:${pad(d.getMinutes())}${withAmPm ? ` ${ampm}` : ''}`;
 }
 function fmtLeft(sec) {
   sec = Math.max(0, Math.round(sec));
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   return h ? `${h}:${pad(m)}` : `0:${pad(m)}`;
+}
+function fmtMmSs(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return `${Math.floor(sec / 60)}:${pad(sec % 60)}`;
 }
 
 async function api(path, opts) {
@@ -38,14 +58,18 @@ async function api(path, opts) {
   if (body.serverTime) state.skew = body.serverTime - Date.now();
   return { status: res.status, body };
 }
+const post = (path, body) =>
+  api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+const profileQuery = () => (state.profile ? `?profile=${encodeURIComponent(state.profile)}` : '');
 
-// ---------- static (picture + sound) ----------
+// ---------- static, hiss and test tone ----------
 const staticCanvas = $('static');
 const sctx = staticCanvas.getContext('2d');
 const img = sctx.createImageData(staticCanvas.width, staticCanvas.height);
 let staticRaf = null;
 let audio = null;
 let hiss = null;
+let tone = null;
 
 function drawStatic() {
   const d = img.data;
@@ -60,7 +84,7 @@ function drawStatic() {
 function staticOn() {
   staticCanvas.classList.add('on');
   if (!staticRaf) drawStatic();
-  if (audio && !hiss) {
+  if (audio && !hiss && !video.muted) {
     const buf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
@@ -68,7 +92,7 @@ function staticOn() {
     src.buffer = buf;
     src.loop = true;
     const gain = audio.createGain();
-    gain.gain.value = 0.06;
+    gain.gain.value = 0.05 * video.volume;
     src.connect(gain).connect(audio.destination);
     src.start();
     hiss = src;
@@ -78,10 +102,23 @@ function staticOff() {
   staticCanvas.classList.remove('on');
   if (staticRaf) cancelAnimationFrame(staticRaf);
   staticRaf = null;
-  if (hiss) {
-    hiss.stop();
-    hiss = null;
-  }
+  if (hiss) { hiss.stop(); hiss = null; }
+}
+// The sign-off tone: 1 kHz, quiet, fades after ten seconds.
+function toneOn() {
+  if (!audio || tone || video.muted) return;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.frequency.value = 1000;
+  gain.gain.setValueAtTime(0.03 * video.volume, audio.currentTime);
+  gain.gain.linearRampToValueAtTime(0, audio.currentTime + 10);
+  osc.connect(gain).connect(audio.destination);
+  osc.start();
+  osc.stop(audio.currentTime + 10.5);
+  tone = osc;
+}
+function toneOff() {
+  if (tone) { try { tone.stop(); } catch {} tone = null; }
 }
 
 // ---------- on-screen display ----------
@@ -91,8 +128,12 @@ function flash(el, ms) {
   clearTimeout(timers[el.id]);
   if (ms) timers[el.id] = setTimeout(() => el.classList.remove('show'), ms);
 }
+function toast(text, ms = 3000) {
+  $('toast').textContent = text;
+  flash($('toast'), ms);
+}
 function showOsd(ms = 4000) {
-  const ch = state.channels[state.index];
+  const ch = current();
   $('osd-num').textContent = ch ? ch.num : '--';
   $('osd-call').textContent = ch ? ch.call : '';
   flash($('osd'), ms);
@@ -103,82 +144,153 @@ function showInfo(ms = 7000) {
   flash($('info'), ms);
 }
 function renderInfo() {
-  const ch = state.channels[state.index];
+  const ch = current();
   const n = state.now;
   $('info-channel').textContent = ch ? ch.name : '';
-  if (!n || !n.current) {
-    $('info-title').textContent = ch?.blurb || '';
-    $('info-sub').textContent = '';
-    $('info-next').textContent = '';
-    $('info-left').textContent = '';
-    $('info-bar').style.width = '0';
-    return;
-  }
-  const cur = n.current;
+  const set = (title, sub, pct, left, next) => {
+    $('info-title').textContent = title || '';
+    $('info-sub').textContent = sub || '';
+    $('info-bar').style.width = `${pct || 0}%`;
+    $('info-left').textContent = left || '';
+    $('info-next').textContent = next || '';
+  };
+  if (!n) return set(ch?.blurb);
   const t = serverNow();
-  $('info-title').textContent = n.showing;
-  $('info-sub').textContent =
-    cur.kind === 'break' ? 'Commercial break' : n.showingBlurb || `From the Internet Archive · ${cur.itemId}`;
+  if (n.mode === 'offair') return set('Off the air', `Back on at ${fmtClock(n.offAirUntil)}`);
+  if (n.mode === 'weather') return set(n.showing, n.current ? `Music · ${n.current.title}` : ch?.blurb);
+  if (n.mode === 'empty') return set('Nothing taped yet', 'Press R (or Y on a controller) on any channel to tape what’s on.');
+  if (!n.current) return set(ch?.blurb);
+  const cur = n.current;
   const pct = Math.min(100, Math.max(0, ((t - cur.startMs) / (cur.endMs - cur.startMs)) * 100));
-  $('info-bar').style.width = `${pct}%`;
-  $('info-left').textContent = `${fmtLeft((cur.endMs - t) / 1000)} LEFT`;
+  const sub =
+    cur.kind === 'break' ? 'Commercial break'
+    : cur.kind === 'upnext' ? `Starts at ${fmtClock(cur.endMs)}`
+    : cur.kind === 'signoff' ? 'Good night'
+    : n.showingBlurb || `From the Internet Archive · ${cur.itemId}`;
   const next = n.next?.[0];
-  $('info-next').textContent = next ? `Up next · ${fmtClock(next.startMs)} · ${next.title}` : '';
+  set(
+    n.showing,
+    sub,
+    pct,
+    `${fmtLeft((cur.endMs - t) / 1000)} LEFT`,
+    next ? `Up next · ${fmtClock(next.startMs)} · ${next.title}` : ''
+  );
 }
 setInterval(() => {
   const c = fmtClock(serverNow());
   $('clock').textContent = c;
   $('guide-clock').textContent = c;
+  $('wx-clock').textContent = c;
   if ($('info').classList.contains('show')) renderInfo();
+  renderVcr();
+  if (!$('upnext').hidden) renderUpNext();
 }, 1000);
 
-// ---------- tuning ----------
+// ---------- layers ----------
 function noSignal(msg) {
   $('nosignal').hidden = !msg;
   $('nosignal-msg').textContent = msg || '';
 }
-
-async function tune(index, { quiet = false } = {}) {
-  const n = state.channels.length;
-  if (!n) return;
-  state.index = ((index % n) + n) % n;
-  const seq = ++state.tuneSeq;
-  const ch = state.channels[state.index];
-  try { localStorage.setItem('rabbitears.channel', ch.id); } catch {}
-
-  if (!quiet) {
-    staticOn();
-    showOsd();
-  }
-  video.pause();
+function hideLayers() {
+  $('upnext').hidden = true;
+  $('offair').hidden = true;
+  $('weather').hidden = true;
+  stopWeather();
+  toneOff();
+  clearTimeout(timers.mode);
   noSignal(null);
-  const started = performance.now();
+}
 
-  let res;
-  try {
-    res = await api(`/api/channels/${encodeURIComponent(ch.id)}/now`);
-  } catch {
-    res = { status: 0, body: {} };
-  }
-  if (seq !== state.tuneSeq) return; // flipped again meanwhile
+function renderUpNext() {
+  const cur = state.now?.current;
+  if (!cur || cur.kind !== 'upnext') return;
+  $('upnext-time').textContent = fmtClock(cur.endMs);
+  $('upnext-title').textContent = cur.nextTitle || '';
+  $('upnext-blurb').textContent = cur.nextBlurb || '';
+  const left = (cur.endMs - serverNow()) / 1000;
+  $('upnext-count').textContent = left > 0 ? `Starting in ${fmtMmSs(left)}` : '';
+}
 
-  if (res.status !== 200) {
-    staticOn();
-    state.now = null;
-    noSignal(res.status === 503 ? 'Gathering tapes from the Archive…' : 'Can’t reach the box');
-    showInfo(0);
-    setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), 5000);
-    return;
-  }
+// ---------- weather channel ----------
+let wxTimer = null;
+let wxData = null;
+const ICONS = {
+  sun: '<circle cx="12" cy="12" r="5" fill="#ffd24a"/><g stroke="#ffd24a" stroke-width="2"><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></g>',
+  partly: '<circle cx="9" cy="9" r="4" fill="#ffd24a"/><path d="M7 19h11a4 4 0 0 0 0-8 6 6 0 0 0-11 2 3 3 0 0 0 0 6z" fill="#e8eefc"/>',
+  cloud: '<path d="M6 19h12a4.5 4.5 0 0 0 0-9 6.5 6.5 0 0 0-12.5 2A3.5 3.5 0 0 0 6 19z" fill="#e8eefc"/>',
+  rain: '<path d="M6 15h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 15z" fill="#e8eefc"/><g stroke="#7fb2ff" stroke-width="2"><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/></g>',
+  snow: '<path d="M6 15h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 15z" fill="#e8eefc"/><g fill="#fff"><circle cx="8" cy="19" r="1.3"/><circle cx="12" cy="21" r="1.3"/><circle cx="16" cy="19" r="1.3"/></g>',
+  storm: '<path d="M6 14h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 14z" fill="#c9d3ea"/><path d="M12 14l-3 5h3l-2 4 5-6h-3l2-3z" fill="#ffd24a"/>',
+  fog: '<g stroke="#e8eefc" stroke-width="2"><path d="M3 9h18M5 13h14M3 17h18"/></g>',
+};
+const icon = (name, size) => `<svg class="wx-icon" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.cloud}</svg>`;
+const dayName = (date, i) => (i === 0 ? 'Today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'short' }));
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-  state.now = res.body;
-  // Keep the static on for a beat, like a real tuner.
-  const wait = Math.max(0, 350 - (performance.now() - started));
-  await new Promise((r) => setTimeout(r, wait));
-  if (seq !== state.tuneSeq) return;
+function wxScreens(w) {
+  const c = w.current;
+  const d = w.days;
+  return [
+    {
+      heading: 'Current Conditions',
+      html: `<div class="wx-now"><div class="temp">${c.temp}°</div><div><div class="cond">${icon(c.icon, '56px')} ${esc(c.text)}</div>
+        <div class="wx-stats"><span>Feels like</span><span>${c.feels}°</span><span>Humidity</span><span>${c.humidity}%</span>
+        <span>Wind</span><span>${c.windDir} ${c.wind} km/h</span>${c.pressure ? `<span>Pressure</span><span>${c.pressure} kPa</span>` : ''}</div></div></div>`,
+    },
+    {
+      heading: 'Local Forecast',
+      html: `<div class="wx-text"><p><b>Today…</b> ${esc(d[0].text)}. High ${d[0].hi}°.${d[0].pop != null ? ` Chance of precipitation ${d[0].pop}%.` : ''}</p>
+        <p><b>Tonight…</b> Low ${d[0].lo}°.</p>
+        <p><b>${esc(dayName(d[1].date, 1))}…</b> ${esc(d[1].text)}. High ${d[1].hi}°, low ${d[1].lo}°.</p></div>`,
+    },
+    {
+      heading: 'Extended Forecast',
+      html: `<div class="wx-days">${d
+        .slice(1, 6)
+        .map((x, i) => `<div class="wx-day"><div class="dname">${esc(dayName(x.date, i + 1))}</div>${icon(x.icon, '72px')}<div class="dtext">${esc(x.text)}</div><div class="dtemps">${x.hi}° <small>${x.lo}°</small></div></div>`)
+        .join('')}</div>`,
+    },
+  ];
+}
+function renderWeather() {
+  if (!wxData) return;
+  const screens = wxScreens(wxData);
+  // Every TV shows the same screen at the same time.
+  const i = Math.floor(serverNow() / 10000) % screens.length;
+  $('wx-heading').textContent = screens[i].heading;
+  $('wx-body').innerHTML = screens[i].html;
+  $('wx-place').textContent = wxData.place;
+  const c = wxData.current;
+  $('wx-ticker').textContent = `${wxData.place} · ${c.temp}° ${c.text} · Wind ${c.windDir} ${c.wind} km/h · Humidity ${c.humidity}% · ${wxData.days
+    .slice(0, 5)
+    .map((x, k) => `${dayName(x.date, k)} ${x.hi}°/${x.lo}°`)
+    .join(' · ')}`;
+}
+async function startWeather(ch) {
+  $('weather').hidden = false;
+  const load = async () => {
+    try {
+      const { status, body } = await api(`/api/weather/${encodeURIComponent(ch.id)}`);
+      if (status === 200) wxData = body;
+    } catch {}
+    renderWeather();
+  };
+  await load();
+  let ticks = 0;
+  wxTimer = setInterval(() => {
+    if (++ticks % 600 === 0) load(); // every ten minutes
+    else if (ticks % 10 === 0) renderWeather();
+  }, 1000);
+}
+function stopWeather() {
+  clearInterval(wxTimer);
+  wxTimer = null;
+}
 
-  const cur = res.body.current;
+// ---------- tuning ----------
+function playAt(cur, seq, { music = false } = {}) {
   video.src = cur.url;
+  video.style.visibility = music ? 'hidden' : 'visible';
   video.addEventListener(
     'loadedmetadata',
     () => {
@@ -186,8 +298,7 @@ async function tune(index, { quiet = false } = {}) {
       const target = (serverNow() - cur.startMs) / 1000;
       if (target > 1) video.currentTime = Math.min(target, Math.max(0, (video.duration || target) - 1));
       video.play().catch(() => {
-        // No click yet (autostart): browsers only allow silent autoplay.
-        video.muted = true;
+        video.muted = true; // autostart without a click: browsers only allow silent autoplay
         video.play().catch(() => {});
       });
     },
@@ -203,22 +314,100 @@ async function tune(index, { quiet = false } = {}) {
     },
     { once: true }
   );
+}
+
+function retuneAt(ms, seq) {
+  clearTimeout(timers.mode);
+  timers.mode = setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), Math.max(500, ms - serverNow() + 300));
+}
+
+async function tune(index, { quiet = false } = {}) {
+  const n = state.channels.length;
+  if (!n || !state.power) return;
+  state.index = ((index % n) + n) % n;
+  state.shifted = false;
+  const seq = ++state.tuneSeq;
+  const ch = current();
+  store.set('channel', ch.id);
+
+  if (!quiet) { staticOn(); showOsd(); }
+  video.pause();
+  hideLayers();
+  const started = performance.now();
+
+  let res;
+  try {
+    res = await api(`/api/channels/${encodeURIComponent(ch.id)}/now`);
+  } catch {
+    res = { status: 0, body: {} };
+  }
+  if (seq !== state.tuneSeq) return;
+
+  state.now = res.status === 200 ? res.body : null;
+  postState();
+  if (res.status !== 200) {
+    staticOn();
+    noSignal(res.status === 503 ? 'Gathering tapes from the Archive…' : 'Can’t reach the box');
+    showInfo(0);
+    timers.mode = setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), 5000);
+    return;
+  }
+
+  // Keep the static on for a beat, like a real tuner.
+  const wait = Math.max(0, 350 - (performance.now() - started));
+  await new Promise((r) => setTimeout(r, wait));
+  if (seq !== state.tuneSeq) return;
+
+  const now = res.body;
+  const cur = now.current;
+  if (now.mode === 'offair') {
+    video.removeAttribute('src');
+    video.load();
+    staticOff();
+    $('offair').hidden = false;
+    $('offair-until').textContent = `Back on at ${fmtClock(now.offAirUntil)}`;
+    toneOn();
+    retuneAt(now.offAirUntil, seq);
+  } else if (now.mode === 'empty') {
+    staticOn();
+    noSignal('No tapes yet · press R to tape what’s on any channel');
+  } else if (now.mode === 'weather') {
+    staticOff();
+    await startWeather(ch);
+    if (cur) playAt(cur, seq, { music: true });
+  } else if (cur && cur.kind === 'upnext') {
+    video.removeAttribute('src');
+    video.load();
+    staticOff();
+    $('upnext').hidden = false;
+    renderUpNext();
+    retuneAt(cur.endMs, seq);
+  } else if (cur) {
+    playAt(cur, seq);
+  }
   if (!quiet) showInfo();
 }
 
 video.addEventListener('ended', () => {
   // The file can end a moment before the schedule says it does; wait for the schedule.
   const seq = state.tuneSeq;
-  const end = state.now?.current?.endMs ?? 0;
+  const end = state.shifted ? 0 : state.now?.current?.endMs ?? 0;
   const wait = Math.min(10000, Math.max(0, end - serverNow() + 300));
   setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), wait);
 });
 video.addEventListener('error', () => {
+  if (!video.getAttribute('src')) return;
   const seq = state.tuneSeq;
+  if (state.now?.mode === 'weather') {
+    // Music is a nice-to-have: stay on the forecast and try the next track later.
+    const end = state.now.current?.endMs ?? serverNow() + 60e3;
+    video.removeAttribute('src');
+    staticOff();
+    return retuneAt(end, seq);
+  }
   state.failures++;
   staticOn();
   noSignal('Signal lost');
-  // Try again; after a few failures wait for this programme to finish instead.
   const cur = state.now?.current;
   const delay = state.failures < 3 || !cur ? 4000 : Math.max(4000, cur.endMs - serverNow() + 500);
   setTimeout(() => seq === state.tuneSeq && tune(state.index, { quiet: true }), delay);
@@ -227,18 +416,76 @@ video.addEventListener('error', () => {
 let lastTime = 0;
 let stuckFor = 0;
 setInterval(() => {
-  if (!state.now || video.paused || state.guideOpen) return;
+  if (!state.now?.current || video.paused || state.guideOpen || !video.getAttribute('src')) return;
   if (video.currentTime === lastTime) stuckFor += 5;
   else stuckFor = 0;
   lastTime = video.currentTime;
-  if (stuckFor >= 20) {
-    stuckFor = 0;
-    tune(state.index, { quiet: true });
-  }
+  if (stuckFor >= 20) { stuckFor = 0; tune(state.index, { quiet: true }); }
 }, 5000);
+
+// ---------- VCR ----------
+const livePos = () => {
+  const cur = state.now?.current;
+  return cur ? (serverNow() - cur.startMs) / 1000 : 0;
+};
+const canVcr = () => state.now && ['tv', 'signoff'].includes(state.now.mode) && video.getAttribute('src') && $('upnext').hidden;
+function renderVcr() {
+  const el = $('vcr');
+  if (!state.shifted || !state.power) { el.hidden = true; return; }
+  el.hidden = false;
+  const behind = livePos() - video.currentTime;
+  el.textContent = video.paused ? 'PAUSE ❚❚' : `PLAY ▶  −${fmtMmSs(behind)}`;
+}
+function vcrPause() {
+  if (!canVcr()) return;
+  state.shifted = true;
+  if (video.paused) video.play().catch(() => {});
+  else video.pause();
+  renderVcr();
+}
+function vcrRewind() {
+  if (!canVcr()) return;
+  state.shifted = true;
+  video.currentTime = Math.max(0, video.currentTime - 10);
+  renderVcr();
+}
+function vcrForward() {
+  if (!canVcr() || !state.shifted) return;
+  const live = livePos();
+  if (video.currentTime + 30 >= live - 1) return goLive();
+  video.currentTime += 30;
+  renderVcr();
+}
+function goLive() {
+  if (!state.shifted) return;
+  tune(state.index, { quiet: true });
+  toast('LIVE', 1500);
+}
+async function tapeIt() {
+  const ch = current();
+  if (!ch) return;
+  const { status, body } = await post('/api/tapes', { channelId: ch.id }).catch(() => ({ status: 0, body: {} }));
+  toast(status === 200 ? `● REC  Taped “${body.title}” to My Tapes` : 'Nothing to tape here', 3500);
+}
+
+// ---------- CRT ----------
+function applyCrt() {
+  tvEl.classList.toggle('crt', state.crt);
+  store.set('crt', state.crt ? '1' : '0');
+}
+(function wobbleLoop() {
+  setTimeout(() => {
+    if (state.crt && Math.random() < 0.6) {
+      tvEl.classList.add('wobble');
+      setTimeout(() => tvEl.classList.remove('wobble'), 1300);
+    }
+    wobbleLoop();
+  }, 40000 + Math.random() * 80000);
+})();
 
 // ---------- guide ----------
 async function openGuide() {
+  if (!state.power) return;
   state.guideOpen = true;
   state.guideSel = state.index;
   $('guide').hidden = false;
@@ -248,10 +495,11 @@ async function openGuide() {
   times.innerHTML = '';
   for (let t = from; t < to; t += 1800e3) {
     const d = document.createElement('div');
-    d.textContent = fmtClock(t).replace(/ (AM|PM)$/, '');
+    d.textContent = fmtClock(t, false);
     times.appendChild(d);
   }
-  const { body } = await api(`/api/guide?from=${from}&to=${to}`).catch(() => ({ body: { rows: [] } }));
+  const q = state.profile ? `&profile=${encodeURIComponent(state.profile)}` : '';
+  const { body } = await api(`/api/guide?from=${from}&to=${to}${q}`).catch(() => ({ body: { rows: [] } }));
   if (!state.guideOpen) return;
   state.guideRows = body.rows || [];
   renderGuide(from, to);
@@ -266,7 +514,7 @@ function renderGuide(from, to) {
     row.className = 'row' + (i === state.guideSel ? ' sel' : '');
     const label = document.createElement('div');
     label.className = 'row-label';
-    label.innerHTML = `<span class="mono"></span><span class="call"></span>`;
+    label.innerHTML = '<span class="mono"></span><span class="call"></span>';
     label.children[0].textContent = r.num;
     label.children[1].textContent = r.call;
     const slots = document.createElement('div');
@@ -276,7 +524,7 @@ function renderGuide(from, to) {
       s.className = 'slot empty';
       s.style.left = '0';
       s.style.right = '0';
-      s.textContent = r.building ? 'Gathering tapes…' : 'No signal';
+      s.textContent = r.type === 'tapes' ? 'Nothing taped yet' : r.building ? 'Gathering tapes…' : 'No signal';
       slots.appendChild(s);
     }
     for (const s of r.slots) {
@@ -284,7 +532,7 @@ function renderGuide(from, to) {
       const b = Math.min(1, (s.endMs - from) / span);
       if (b <= a) continue;
       const el = document.createElement('div');
-      el.className = 'slot' + (s.startMs <= t && s.endMs > t ? ' now' : '');
+      el.className = 'slot' + (s.kind === 'offair' ? ' offair' : '') + (s.startMs <= t && s.endMs > t ? ' now' : '');
       el.style.left = `${a * 100}%`;
       el.style.width = `${(b - a) * 100}%`;
       el.textContent = s.title;
@@ -293,9 +541,8 @@ function renderGuide(from, to) {
     }
     row.append(label, slots);
     row.addEventListener('click', () => {
-      state.guideSel = i;
       closeGuide();
-      tune(i);
+      tuneById(r.id);
     });
     rows.appendChild(row);
   });
@@ -311,6 +558,7 @@ function renderGuide(from, to) {
   $('guide-title').textContent = nowSlot ? nowSlot.title : sel?.name || '';
   $('guide-blurb').textContent = sel ? nowSlot?.blurb || `${sel.name}. ${sel.blurb}` : '';
   state.guideRange = [from, to];
+  rows.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' });
 }
 function moveGuide(d) {
   if (!state.guideRows?.length) return;
@@ -321,11 +569,100 @@ function closeGuide() {
   state.guideOpen = false;
   $('guide').hidden = true;
 }
+function tuneById(id) {
+  const i = state.channels.findIndex((c) => c.id === id);
+  if (i >= 0) tune(i);
+}
 
-// ---------- input ----------
-function channelUp() { tune(state.index + 1); }
-function channelDown() { tune(state.index - 1); }
+// ---------- power and profiles ----------
+let profileSel = 0;
+let pinFor = null;
+let pinDigits = '';
 
+function renderProfiles() {
+  const box = $('profiles');
+  box.innerHTML = '';
+  const list = state.profiles.length ? state.profiles : [{ id: '', name: 'Turn on' }];
+  list.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.textContent = state.profiles.length ? p.name : 'Turn on';
+    if (i === profileSel) b.className = 'sel';
+    b.addEventListener('click', () => { profileSel = i; chooseProfile(); });
+    box.appendChild(b);
+  });
+}
+function chooseProfile() {
+  const p = state.profiles[profileSel];
+  if (p && p.locked && p.id !== state.profile) {
+    pinFor = p;
+    pinDigits = '';
+    $('pin-name').textContent = p.name;
+    $('pin-dots').textContent = '· · · ·';
+    $('pin').hidden = false;
+    $('power-hint').hidden = true;
+    return;
+  }
+  powerOn(p ? p.id : '');
+}
+async function pinDigit(d) {
+  pinDigits += d;
+  $('pin-dots').textContent = (pinDigits.replace(/./g, '● ') + '· · · · ').slice(0, 7);
+  if (pinDigits.length < 4) return;
+  const { status } = await post(`/api/profiles/${encodeURIComponent(pinFor.id)}/unlock`, { pin: pinDigits }).catch(() => ({ status: 0 }));
+  if (status === 200) {
+    const id = pinFor.id;
+    pinFor = null;
+    $('pin').hidden = true;
+    $('power-hint').hidden = false;
+    powerOn(id);
+  } else {
+    pinDigits = '';
+    $('pin-dots').textContent = 'Try again';
+  }
+}
+
+async function loadChannels() {
+  try {
+    const { body } = await api(`/api/channels${profileQuery()}`);
+    state.channels = body.channels || [];
+  } catch {
+    state.channels = [];
+  }
+}
+
+async function powerOn(profileId = state.profile) {
+  if (state.power) return;
+  state.profile = profileId || '';
+  store.set('profile', state.profile);
+  $('power').hidden = true;
+  state.power = true;
+  if (!audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  }
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  await loadChannels();
+  const i = state.channels.findIndex((c) => c.id === store.get('channel'));
+  state.index = i >= 0 ? i : 0;
+  tune(state.index);
+}
+function powerOff() {
+  if (!state.power) return;
+  state.power = false;
+  state.tuneSeq++;
+  closeGuide();
+  hideLayers();
+  staticOff();
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  ['osd', 'onair', 'info'].forEach((id) => $(id).classList.remove('show'));
+  profileSel = Math.max(0, state.profiles.findIndex((p) => p.id === state.profile));
+  renderProfiles();
+  $('power').hidden = false;
+  postState();
+}
+
+// ---------- one place every input goes through ----------
 function enterDigit(d) {
   state.digits = (state.digits + d).slice(-2);
   $('osd-num').textContent = state.digits.padStart(2, '-');
@@ -342,73 +679,139 @@ function enterDigit(d) {
   if (state.digits.length === 2) go();
   else timers.digits = setTimeout(go, 1500);
 }
-
-function powerOn() {
-  if ($('power').hidden) return;
-  $('power').hidden = true;
-  try {
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-  } catch {}
-  document.documentElement.requestFullscreen?.().catch(() => {});
-  tune(state.index);
+function setVolume(d) {
+  video.volume = Math.min(1, Math.max(0, Math.round((video.volume + d) * 10) / 10));
+  video.muted = false;
+  toast(`VOL ${'▮'.repeat(Math.round(video.volume * 10))}${'▯'.repeat(10 - Math.round(video.volume * 10))}`, 1500);
 }
 
-document.addEventListener('keydown', (e) => {
-  if (!$('power').hidden) {
-    e.preventDefault();
-    return powerOn();
-  }
-  const k = e.key;
-  if (state.guideOpen) {
-    if (k === 'ArrowDown') moveGuide(1);
-    else if (k === 'ArrowUp') moveGuide(-1);
-    else if (k === 'Enter' || k === ' ') { closeGuide(); tune(state.guideSel); }
-    else if (k === 'Escape' || k === 'g' || k === 'G' || k === 'Backspace') closeGuide();
-    else return;
-    e.preventDefault();
+function action(cmd, arg) {
+  if (!state.power) {
+    if (pinFor) {
+      if (cmd === 'digit') pinDigit(String(arg));
+      else if (cmd === 'back') { pinFor = null; $('pin').hidden = true; $('power-hint').hidden = false; }
+      return;
+    }
+    const n = Math.max(1, state.profiles.length);
+    if (cmd === 'left' || cmd === 'up') { profileSel = (profileSel - 1 + n) % n; renderProfiles(); }
+    else if (cmd === 'right' || cmd === 'down') { profileSel = (profileSel + 1) % n; renderProfiles(); }
+    else if (cmd === 'power') powerOn(state.profile); // remote: back on, same profile
+    else if (cmd === 'ok' || cmd === 'any') chooseProfile();
     return;
   }
-  if (k === 'ArrowUp' || k === 'PageUp' || k === 'ChannelUp') channelUp();
-  else if (k === 'ArrowDown' || k === 'PageDown' || k === 'ChannelDown') channelDown();
-  else if (/^[0-9]$/.test(k)) enterDigit(k);
-  else if (k === 'g' || k === 'G' || k === 'Enter') openGuide();
-  else if (k === 'i' || k === 'I' || k === ' ') { showOsd(); showInfo(); }
-  else if (k === 'f' || k === 'F') document.fullscreenElement ? document.exitFullscreen() : tvEl.requestFullscreen?.();
-  else if (k === 'm' || k === 'M') video.muted = !video.muted;
+  if (state.guideOpen) {
+    if (cmd === 'down') return moveGuide(1);
+    if (cmd === 'up') return moveGuide(-1);
+    if (cmd === 'ok') { closeGuide(); return tuneById(state.guideRows?.[state.guideSel]?.id); }
+    if (cmd === 'back' || cmd === 'guide') return closeGuide();
+  }
+  switch (cmd) {
+    case 'up': return tune(state.index + 1);
+    case 'down': return tune(state.index - 1);
+    case 'tune': return tuneById(arg);
+    case 'digit': return enterDigit(String(arg));
+    case 'ok':
+    case 'guide': return openGuide();
+    case 'info': showOsd(); return showInfo();
+    case 'back': return state.shifted ? goLive() : ['osd', 'onair', 'info'].forEach((id) => $(id).classList.remove('show'));
+    case 'mute': video.muted = !video.muted; return toast(video.muted ? 'MUTE' : 'SOUND ON', 1200);
+    case 'volup': return setVolume(0.1);
+    case 'voldown': return setVolume(-0.1);
+    case 'power': return powerOff();
+    case 'crt': state.crt = !state.crt; applyCrt(); return toast(state.crt ? 'CRT ON' : 'CRT OFF', 1200);
+    case 'pause': return vcrPause();
+    case 'rewind':
+    case 'left': return vcrRewind();
+    case 'forward':
+    case 'right': return vcrForward();
+    case 'live': return goLive();
+    case 'tape': return tapeIt();
+    case 'fullscreen': return document.fullscreenElement ? document.exitFullscreen() : tvEl.requestFullscreen?.();
+  }
+}
+
+const KEYS = {
+  ArrowUp: 'up', PageUp: 'up', ChannelUp: 'up',
+  ArrowDown: 'down', PageDown: 'down', ChannelDown: 'down',
+  ArrowLeft: 'left', ArrowRight: 'right',
+  Enter: 'ok', Escape: 'back', Backspace: 'back', BrowserBack: 'back',
+  g: 'guide', i: 'info', ' ': 'info', m: 'mute', c: 'crt', p: 'pause', k: 'pause', MediaPlayPause: 'pause',
+  l: 'live', r: 'tape', f: 'fullscreen', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
+  MediaRewind: 'rewind', MediaFastForward: 'forward',
+};
+document.addEventListener('keydown', (e) => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (/^[0-9]$/.test(k)) action('digit', k);
+  else if (KEYS[k]) action(KEYS[k]);
+  else if (!state.power && !pinFor) action('any');
   else return;
   e.preventDefault();
 });
 
-$('power-btn').addEventListener('click', powerOn);
-$('btn-up').addEventListener('click', channelUp);
-$('btn-down').addEventListener('click', channelDown);
-$('btn-guide').addEventListener('click', openGuide);
+$('btn-up').addEventListener('click', () => action('up'));
+$('btn-down').addEventListener('click', () => action('down'));
+$('btn-guide').addEventListener('click', () => action('guide'));
 
-// Show the info bar when the mouse moves or the screen is tapped; hide the cursor when idle.
+// ---------- game controller (Steam, Xbox, PlayStation pads) ----------
+const PAD = { 12: 'up', 13: 'down', 14: 'left', 15: 'right', 0: 'ok', 1: 'back', 2: 'info', 3: 'tape', 4: 'pause', 5: 'live', 9: 'guide', 8: 'crt' };
+const padDown = new Set();
+(function pollPads() {
+  for (const pad of navigator.getGamepads?.() || []) {
+    if (!pad) continue;
+    pad.buttons.forEach((b, i) => {
+      const key = `${pad.index}:${i}`;
+      if (b.pressed && !padDown.has(key)) {
+        padDown.add(key);
+        if (PAD[i]) action(!state.power && !pinFor && i === 0 ? 'ok' : PAD[i]);
+      } else if (!b.pressed) padDown.delete(key);
+    });
+  }
+  requestAnimationFrame(pollPads);
+})();
+
+// ---------- mouse ----------
 let idleTimer;
 function wake() {
   tvEl.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => tvEl.classList.add('idle'), 3000);
-  if ($('power').hidden && !state.guideOpen) {
-    showOsd(4000);
-    showInfo(4000);
-  }
+  if (state.power && !state.guideOpen) { showOsd(4000); showInfo(4000); }
 }
 tvEl.addEventListener('mousemove', wake);
 tvEl.addEventListener('touchstart', wake, { passive: true });
 
+// ---------- remote control link ----------
+function postState() {
+  const ch = current();
+  post(`/api/screens/${state.screenId}/state`, {
+    name: state.name,
+    power: state.power,
+    profile: state.profile,
+    channel: ch && state.power ? { id: ch.id, num: ch.num, name: ch.name } : null,
+    showing: state.power ? state.now?.showing || '' : '',
+  }).catch(() => {});
+}
+function connectRemote() {
+  const es = new EventSource(`/api/screens/${state.screenId}/events?name=${encodeURIComponent(state.name)}`);
+  es.addEventListener('command', (e) => {
+    try {
+      const { cmd, arg } = JSON.parse(e.data);
+      action(cmd, arg);
+    } catch {}
+  });
+  es.addEventListener('open', postState);
+}
+
 // ---------- start ----------
 (async function start() {
+  applyCrt();
   try {
-    const { body } = await api('/api/channels');
-    state.channels = body.channels || [];
-  } catch {
-    state.channels = [];
-  }
-  let saved = null;
-  try { saved = localStorage.getItem('rabbitears.channel'); } catch {}
-  const i = state.channels.findIndex((c) => c.id === saved);
-  state.index = i >= 0 ? i : 0;
-  if (new URLSearchParams(location.search).has('autostart')) powerOn();
+    const { body } = await api('/api/profiles');
+    state.profiles = body.profiles || [];
+  } catch {}
+  profileSel = Math.max(0, state.profiles.findIndex((p) => p.id === state.profile));
+  renderProfiles();
+  connectRemote();
+  postState();
+  if (params.has('autostart')) powerOn(params.get('profile') ?? state.profile);
 })();

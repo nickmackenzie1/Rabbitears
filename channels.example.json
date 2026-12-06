@@ -1,5 +1,43 @@
 {
+  "bedtime": {
+    "start": "19:30",
+    "end": "06:30",
+    "channels": [
+      "saturday-90s",
+      "ytv",
+      "snick-tgif",
+      "christmas"
+    ],
+    "signoffQuery": "(\"sign off\" OR \"sign-off\" OR signoff OR \"station closedown\") AND (tv OR station OR anthem)"
+  },
+  "profiles": [
+    {
+      "id": "family",
+      "name": "Grown-ups",
+      "pin": ""
+    },
+    {
+      "id": "kids",
+      "name": "Kids",
+      "channels": [
+        "saturday-90s",
+        "ytv",
+        "snick-tgif",
+        "christmas",
+        "weather"
+      ]
+    }
+  ],
   "channels": [
+    {
+      "id": "this-day",
+      "num": 2,
+      "call": "TODAY",
+      "name": "This Day in TV",
+      "blurb": "Only tapes recorded on today's date, years ago.",
+      "query": "(commercials OR broadcast OR \"off air\" OR vhs) AND {thisday:1980-2005}",
+      "minMinutes": 5
+    },
     {
       "id": "saturday-90s",
       "num": 3,
@@ -8,7 +46,11 @@
       "blurb": "Cartoon blocks taped off the air, commercials and all.",
       "query": "\"saturday morning\" AND (commercials OR \"with commercials\") AND year:[1992 TO 2000]",
       "minMinutes": 10,
-      "breaks": { "query": "subject:(commercials) AND year:[1992 TO 2000]", "seconds": 90, "maxSeconds": 120 }
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1992 TO 2000]",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
     },
     {
       "id": "ytv",
@@ -18,7 +60,11 @@
       "blurb": "Canada's kids' channel: the shows, the hosts, the bumpers.",
       "query": "(YTV OR \"Y.T.V.\") AND (vhs OR commercials OR recording OR broadcast)",
       "minMinutes": 5,
-      "breaks": { "query": "subject:(commercials) AND year:[1992 TO 2000]", "seconds": 60, "maxSeconds": 120 }
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1992 TO 2000]",
+        "seconds": 60,
+        "maxSeconds": 120
+      }
     },
     {
       "id": "much",
@@ -37,7 +83,11 @@
       "blurb": "Saturday- and Friday-night blocks, taped with the ads.",
       "query": "(SNICK OR TGIF OR Nickelodeon) AND (commercials OR vhs) AND year:[1992 TO 2001]",
       "minMinutes": 15,
-      "breaks": { "query": "subject:(commercials) AND year:[1992 TO 2000]", "seconds": 90, "maxSeconds": 120 }
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1992 TO 2000]",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
     },
     {
       "id": "news-90s",
@@ -49,6 +99,48 @@
       "minMinutes": 10
     },
     {
+      "id": "movie-night",
+      "num": 12,
+      "call": "MOVIE",
+      "name": "Movie Night",
+      "blurb": "Superchannel, First Choice, The Movie Network and Dinner and a Movie, starting on the hour.",
+      "query": "(\"dinner and a movie\" OR superchannel OR \"super channel\" OR \"first choice\" OR \"the movie network\" OR \"movie night\" OR \"saturday night at the movies\") AND (vhs OR broadcast OR \"off air\" OR commercials OR recording)",
+      "minMinutes": 60,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1992 TO 2000]",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
+    },
+    {
+      "id": "weather",
+      "num": 14,
+      "call": "WX",
+      "name": "Local Forecast",
+      "type": "weather",
+      "place": "Amherstview",
+      "lat": 44.22,
+      "lon": -76.65,
+      "blurb": "Current conditions and the week ahead, with smooth jazz.",
+      "musicQuery": "(\"smooth jazz\" OR \"weather channel music\" OR \"local on the 8s\" OR weatherstar) AND (music OR jazz)"
+    },
+    {
+      "id": "born-89",
+      "num": 19,
+      "call": "1989",
+      "name": "Born in '89",
+      "blurb": "Whatever was on TV the year you were born.",
+      "query": "(commercials OR broadcast OR \"off air\" OR vhs) AND year:1989",
+      "minMinutes": 10,
+      "breaks": {
+        "query": "subject:(commercials) AND year:1989",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
+    },
+    {
       "id": "ads-90s",
       "num": 21,
       "call": "ADS",
@@ -57,6 +149,32 @@
       "query": "subject:(commercials) AND year:[1990 TO 2000]",
       "minMinutes": 1,
       "rows": 120
+    },
+    {
+      "id": "christmas",
+      "num": 25,
+      "call": "XMAS",
+      "name": "Christmas TV",
+      "blurb": "Holiday specials taped off the air, with the Christmas toy ads.",
+      "season": {
+        "from": "11-20",
+        "to": "01-02"
+      },
+      "query": "(christmas OR holiday) AND (commercials OR broadcast OR \"off air\" OR vhs OR special) AND year:[1980 TO 2002]",
+      "minMinutes": 10,
+      "breaks": {
+        "query": "(christmas OR holiday OR toys) AND subject:(commercials)",
+        "seconds": 90,
+        "maxSeconds": 120
+      }
+    },
+    {
+      "id": "my-tapes",
+      "num": 99,
+      "call": "VCR",
+      "name": "My Tapes",
+      "type": "tapes",
+      "blurb": "Everything you've taped, on a loop."
     }
   ]
 }

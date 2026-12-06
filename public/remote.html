@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Rabbit Ears Remote</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#F2EEE6;--dim:#bdb6ab;--faint:#8a847c;--line:#3a3632;--panel:#1c1a18;--ground:#0b0b0b;--accent:#FF6A1A}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',system-ui,sans-serif;padding:20px 16px calc(24px + env(safe-area-inset-bottom));max-width:440px;margin-inline:auto}
+.mono{font-family:'VT323',monospace}
+.eyebrow{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--accent)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+select{height:44px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font:inherit;font-size:16px;padding:0 10px;max-width:60%}
+.now{border-top:2px solid var(--accent);background:var(--panel);padding:14px 16px;margin-bottom:18px;min-height:86px}
+.now .ch{display:flex;align-items:baseline;gap:10px}
+.now .num{font-size:44px;color:var(--accent);line-height:1}
+.now .title{font-size:18px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{font:inherit;color:var(--ink);background:transparent;border:1px solid #5a554f;min-height:56px;font-size:16px;cursor:pointer;touch-action:manipulation}
+button:active{background:var(--panel)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--ground);font-weight:700}
+.row{display:grid;gap:8px;margin-bottom:8px}
+.r2{grid-template-columns:1fr 1fr}.r3{grid-template-columns:repeat(3,1fr)}.r4{grid-template-columns:repeat(4,1fr)}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.dpad button{min-height:64px}
+.big{min-height:72px;font-size:20px}
+h2{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint);font-weight:400;margin:22px 0 10px}
+.chs{display:flex;flex-direction:column;gap:6px}
+.chs button{display:flex;align-items:center;gap:14px;text-align:left;padding:0 14px;border-color:var(--line)}
+.chs .n{font-family:'VT323',monospace;font-size:28px;color:var(--accent);width:34px}
+.msg{color:var(--faint);font-size:14px;min-height:20px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Rabbit Ears</div>
+  <label style="display:flex;align-items:center;gap:8px"><span class="mono" style="color:var(--faint)">TV</span><select id="screen" aria-label="Which TV"></select></label>
+</header>
+
+<section class="now" aria-live="polite">
+  <div class="ch"><span id="num" class="num mono">--</span><span id="chname" style="color:var(--dim)"></span></div>
+  <div id="title" class="title"></div>
+</section>
+
+<div class="row r3">
+  <button data-cmd="power" aria-label="Power">POWER</button>
+  <button data-cmd="mute">MUTE</button>
+  <button data-cmd="crt">CRT</button>
+</div>
+<div class="row r2">
+  <button data-cmd="down" class="big">CH −</button>
+  <button data-cmd="up" class="big">CH +</button>
+</div>
+<div class="row r2">
+  <button data-cmd="voldown">VOL −</button>
+  <button data-cmd="volup">VOL +</button>
+</div>
+
+<div class="dpad">
+  <span></span><button data-cmd="up" aria-label="Up">▲</button><span></span>
+  <button data-cmd="left" aria-label="Rewind or left">◀</button><button data-cmd="ok" class="primary">OK</button><button data-cmd="right" aria-label="Forward or right">▶</button>
+  <button data-cmd="back">BACK</button><button data-cmd="down" aria-label="Down">▼</button><button data-cmd="guide">GUIDE</button>
+</div>
+
+<div class="row r4">
+  <button data-cmd="rewind" aria-label="Rewind ten seconds">◀◀</button>
+  <button data-cmd="pause" aria-label="Pause or play">❚❚ ▶</button>
+  <button data-cmd="live">LIVE</button>
+  <button data-cmd="tape" aria-label="Tape this">● REC</button>
+</div>
+<div class="row"><button data-cmd="info">WHAT'S ON</button></div>
+<div id="msg" class="msg"></div>
+
+<h2>Channels</h2>
+<div id="chs" class="chs"></div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let screens = [];
+let target = localStorage.getItem('rabbitears.remoteTarget') || '';
+let chProfile = null;
+
+async function send(cmd, arg) {
+  if (!target) return ($('msg').textContent = 'No TV is on. Open Rabbit Ears on a TV first.');
+  navigator.vibrate?.(15);
+  const res = await fetch(`/api/screens/${encodeURIComponent(target)}/command`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd, arg }),
+  }).catch(() => null);
+  $('msg').textContent = res && res.ok ? '' : 'That TV isn’t answering.';
+  setTimeout(refresh, 700);
+}
+document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => send(b.dataset.cmd)));
+$('screen').addEventListener('change', (e) => {
+  target = e.target.value;
+  localStorage.setItem('rabbitears.remoteTarget', target);
+  render();
+});
+
+async function loadChannels(profile) {
+  if (profile === chProfile) return;
+  chProfile = profile;
+  const res = await fetch(`/api/channels${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`).catch(() => null);
+  const { channels = [] } = res ? await res.json() : {};
+  const box = $('chs');
+  box.innerHTML = '';
+  for (const c of channels) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="n"></span><span></span>';
+    b.children[0].textContent = c.num;
+    b.children[1].textContent = c.name;
+    b.addEventListener('click', () => send('tune', c.id));
+    box.appendChild(b);
+  }
+}
+
+function render() {
+  const sel = $('screen');
+  const online = screens.filter((s) => s.online);
+  if (!online.some((s) => s.id === target) && online.length) target = online[0].id;
+  sel.innerHTML = '';
+  for (const s of online) {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = s.name || s.id;
+    o.selected = s.id === target;
+    sel.appendChild(o);
+  }
+  if (!online.length) {
+    const o = document.createElement('option');
+    o.textContent = 'No TVs on';
+    sel.appendChild(o);
+  }
+  const s = online.find((x) => x.id === target);
+  const st = s?.state || {};
+  $('num').textContent = st.power && st.channel ? st.channel.num : '--';
+  $('chname').textContent = st.power ? st.channel?.name || '' : s ? 'Off' : '';
+  $('title').textContent = st.power ? st.showing || '' : '';
+  loadChannels(st.profile || '');
+}
+
+async function refresh() {
+  const res = await fetch('/api/screens').catch(() => null);
+  if (!res) return;
+  ({ screens } = await res.json());
+  render();
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

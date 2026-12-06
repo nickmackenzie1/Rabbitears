@@ -39,20 +39,80 @@ its drops are ignored. If Ollama is off, raw titles are used.
 Add `"ai": false` to a channel to skip it for that channel (the ads-only
 channel is a good candidate if it's slow).
 
-## Remote
+## Channels in the box
 
-| Key | Does |
-| --- | --- |
-| ▲ / ▼, PgUp / PgDn | Channel up / down |
-| 0–9 | Type a channel number |
-| G or Enter | TV guide (▲ ▼ to browse, Enter to tune, Esc to close) |
-| I or Space | What's on |
-| F | Full screen |
-| M | Mute |
+| Ch | Channel | What's special |
+| --- | --- | --- |
+| 02 | This Day in TV | only tapes recorded on today's date in past years (widens to the week on quiet days); rebuilds at midnight |
+| 03 | Saturday Morning '90s | ad breaks between tapes |
+| 05 | YTV | |
+| 07 | MuchMusic | |
+| 09 | SNICK & TGIF | |
+| 11 | News '90s | |
+| 12 | Movie Night | Superchannel, First Choice, The Movie Network, *Dinner and a Movie*; movies start on the hour or half hour with an "Up next" card |
+| 14 | Local Forecast | Amherstview conditions and 5-day forecast (Open-Meteo), music from the Archive |
+| 19 | Born in '89 | |
+| 21 | '90s Commercials | |
+| 25 | Christmas TV | only listed 20 Nov – 2 Jan |
+| 99 | My Tapes | everything you've taped, on a loop |
 
-Mouse or tap shows the info bar with CH − / CH + / Guide buttons.
-Open `/?autostart` to skip the "Turn on" screen (it starts muted until
-you press something, because browsers block sound before a click).
+## Remote, keyboard, controller
+
+| Does | Keyboard | Controller | Phone |
+| --- | --- | --- | --- |
+| Channel up / down | ▲ ▼, PgUp / PgDn | D-pad ▲ ▼ | CH + / CH − |
+| Type a channel | 0–9 | | channel list |
+| Guide (then ▲ ▼, OK) | G or Enter | Start or A | GUIDE |
+| What's on | I or Space | X | WHAT'S ON |
+| Back / close | Esc, Backspace | B | BACK |
+| Pause / play | P or K | LB | ❚❚ ▶ |
+| Rewind 10 s / forward 30 s | ◀ ▶ | D-pad ◀ ▶ | ◀◀, ▶ |
+| Back to live | L | RB | LIVE |
+| Tape it (to My Tapes) | R | Y | ● REC |
+| CRT look on/off | C | Select / View | CRT |
+| Mute, volume | M, + / − | | MUTE, VOL ± |
+| Power (back to profiles) | O | | POWER |
+| Full screen | F | | |
+
+**Phone remote:** open `/remote` (e.g. `tv.mackenzie.house/remote`) and add
+it to your home screen. It lists every TV that's on, shows what it's
+playing, and every button above. Name each TV with `/?name=Basement` once.
+
+**Controller:** works in any browser that supports gamepads. In Steam
+Gaming Mode, give the browser the "Gamepad" controller layout (not the
+keyboard/mouse one) so the buttons reach the page.
+
+## Bedtime
+
+`bedtime` in `channels.json` takes the listed channels off the air every
+night: a real station sign-off clip from the Archive (anthem and all), then
+colour bars and a tone that fades after ten seconds, until morning. The
+guide shows "Off the air". Defaults: 7:30 pm – 6:30 am on the kids' channels.
+
+```json
+"bedtime": { "start": "19:30", "end": "06:30", "channels": ["saturday-90s", "ytv"], "signoffQuery": "..." }
+```
+
+## Profiles
+
+The power screen asks who's watching. The Kids profile only sees its
+channels (cartoons, YTV, SNICK, Christmas, weather). Set a 4-digit `pin`
+on Grown-ups so the kids can't switch over:
+
+```json
+"profiles": [
+  { "id": "family", "name": "Grown-ups", "pin": "1234" },
+  { "id": "kids", "name": "Kids", "channels": ["saturday-90s", "ytv", "snick-tgif", "christmas", "weather"] }
+]
+```
+
+Remote POWER turns a TV back on with the profile it last had.
+`/?autostart&profile=kids` skips the power screen.
+
+## CRT mode
+
+C (or the remote's CRT button) adds scanlines, rounded corners, a slight
+glow and, now and then, a VHS tracking wobble. Each TV remembers it.
 
 ## Run it on the box
 
@@ -73,7 +133,7 @@ sudo firewall-cmd --permanent --add-port=8790/tcp && sudo firewall-cmd --reload
 
 Caddy: `tv.mackenzie.house { reverse_proxy 127.0.0.1:8790 }`
 
-## Channels
+## Editing channels
 
 Edit `/data/channels.json` (written from `channels.example.json` on first
 start), then `curl -X POST http://localhost:8790/api/reload`.
@@ -89,6 +149,9 @@ start), then `curl -X POST http://localhost:8790/api/reload`.
   "collection": "vhsvault",      // optional: limit to one Archive collection
   "rows": 60,                    // how many Archive items to pull
   "minMinutes": 10,              // skip clips shorter than this
+  "slotMinutes": 30,             // optional: start tapes on the hour/half hour
+  "season": { "from": "11-20", "to": "01-02" },  // optional: only list in these dates
+  "ai": false,                   // optional: skip the Ollama tidy-up
   "breaks": {                    // optional filler between tapes
     "query": "subject:(commercials) AND year:[1992 TO 2000]",
     "seconds": 90,               // at least this much filler per break
@@ -97,16 +160,31 @@ start), then `curl -X POST http://localhost:8790/api/reload`.
 }
 ```
 
+`{thisday:1980-2005}` in a query becomes "recorded on today's date in
+those years". Special channels: `"type": "weather"` (with `place`, `lat`,
+`lon`, `musicQuery`) and `"type": "tapes"` (My Tapes).
+
 Search syntax is the Archive's advanced search; try a query on
 archive.org/advancedsearch.php first. `POST /api/channels/<id>/refresh`
 re-gathers one channel.
 
 ## API
 
-- `GET /api/channels`
-- `GET /api/channels/:id/now` – current entry, offset, next three shows
-- `GET /api/guide?from=<ms>&to=<ms>`
-- `POST /api/channels/:id/refresh`, `POST /api/reload`
+- `GET /api/channels?profile=` · `GET /api/channels/:id/now` · `GET /api/guide?from=&to=&profile=`
+- `POST /api/channels/:id/refresh` · `POST /api/reload`
+- `GET /api/weather/:id`
+- `GET /api/tapes` · `POST /api/tapes {channelId}` · `DELETE /api/tapes/:id`
+- `GET /api/profiles` · `POST /api/profiles/:id/unlock {pin}`
+- `GET /api/screens` · `POST /api/screens/:id/command {cmd, arg}`
+  (`up down tune digit guide info ok back left right mute volup voldown power crt pause rewind forward live tape`;
+  `tune` takes a channel id, number or name)
+
+**For the rest of the House**
+
+- Hub: `GET /api/house` describes the app (name, icon, version, pages).
+- Intercom: `GET /api/whatson` lists every TV and channel and what's on;
+  "put on cartoons in the living room" is a `tune` command to that screen.
+- Almanac: `GET /api/thisday` lists today's This Day in TV tapes.
 
 ## Develop
 
@@ -120,8 +198,8 @@ No dependencies; Node 20+.
 ## Next up
 
 - Channel builder screen (search the Archive, tick tapes, save)
-- Hub integration (sign-in, House design rules)
-- Optional caching of favourite tapes on the NAS
+- Sign-in through the Hub once it has one
+- Optional caching of My Tapes on the NAS
 
 The recordings on the Archive are other people's uploads, many of them
 copyrighted broadcasts. Keep this a private stream for the house.

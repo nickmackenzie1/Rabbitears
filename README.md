@@ -15,6 +15,30 @@ house sees the same moment on the same channel.
 - Optional `breaks` add short clips (old commercials) between tapes.
 - Video streams straight from archive.org; nothing is downloaded.
 
+## Tidy-up with Ollama
+
+If Ollama is reachable, each channel's tapes go past the local model once
+when they're gathered. It:
+
+- drops uploads that don't belong (DVD rips with the ads cut, reaction
+  videos, game footage, things that only mention the channel in passing)
+- rewrites messy Archive titles into guide titles, e.g.
+  "sat morn cartoons 10-94 VHS rip WGN pt2" → "WGN Saturday Cartoons · Oct '94"
+- writes the one-line blurb shown in the info bar and guide
+
+Verdicts are cached per item, so the weekly refresh only asks about new
+uploads. It never empties a channel: if the model drops nearly everything,
+its drops are ignored. If Ollama is off, raw titles are used.
+
+| Env | Default |
+| --- | --- |
+| `OLLAMA_URL` | `http://host.containers.internal:11434` (Ollama on the box itself) |
+| `OLLAMA_MODEL` | `qwen3:8b` |
+| `AI` | `on` (`off` to skip entirely) |
+
+Add `"ai": false` to a channel to skip it for that channel (the ads-only
+channel is a good candidate if it's slow).
+
 ## Remote
 
 | Key | Does |

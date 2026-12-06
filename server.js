@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectVideos } from './lib/archive.js';
 import { buildPlaylist, locate, airings } from './lib/schedule.js';
+import { aiInfo, aiAvailable, curateTapes } from './lib/ai.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8790);
@@ -48,7 +49,7 @@ async function buildChannel(ch, { force = false } = {}) {
   }
   const fresh = cached && Date.now() - cached.builtAt < REFRESH_HOURS * 3600e3;
   // Keep the configuration in the cache key so editing a channel rebuilds it.
-  const sig = JSON.stringify([ch.query, ch.collection, ch.rows, ch.minMinutes, ch.breaks]);
+  const sig = JSON.stringify([ch.query, ch.collection, ch.rows, ch.minMinutes, ch.breaks, ch.name, ch.blurb, aiInfo.enabled]);
 
   let tapes, ads;
   if (fresh && cached.sig === sig) {
@@ -60,6 +61,13 @@ async function buildChannel(ch, { force = false } = {}) {
       rows: ch.rows ?? 60,
       minSeconds: (ch.minMinutes ?? 5) * 60,
     });
+    let verdicts = null;
+    if (tapes.length && ch.ai !== false && (await aiAvailable())) {
+      const previous = cached?.sig === sig ? cached.verdicts || {} : {};
+      ({ tapes, verdicts } = await curateTapes(ch, tapes, previous));
+    } else if (aiInfo.enabled && ch.ai !== false) {
+      console.log(`[ai] Ollama not reachable at ${aiInfo.url}; using raw Archive titles`);
+    }
     ads = [];
     if (ch.breaks?.query) {
       ads = await collectVideos(ch.breaks.query, {
@@ -73,7 +81,7 @@ async function buildChannel(ch, { force = false } = {}) {
       console.warn(`[rabbitears] ${ch.name}: search came back empty, keeping the old tapes`);
       ({ tapes, ads } = cached);
     } else {
-      await fs.writeFile(file, JSON.stringify({ builtAt: Date.now(), sig, tapes, ads }));
+      await fs.writeFile(file, JSON.stringify({ builtAt: Date.now(), sig, tapes, ads, verdicts }));
     }
     console.log(`[rabbitears] ${ch.name}: ${tapes.length} tapes, ${ads.length} ads`);
   }
@@ -110,7 +118,7 @@ function publicChannel(ch) {
 }
 
 function slim(e) {
-  return { kind: e.kind, title: e.title, itemId: e.id, duration: e.duration, startMs: e.startMs, endMs: e.endMs };
+  return { kind: e.kind, title: e.title, blurb: e.blurb || '', itemId: e.id, duration: e.duration, startMs: e.startMs, endMs: e.endMs };
 }
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -191,6 +199,7 @@ const server = http.createServer(async (req, res) => {
           },
           // During an ad break the guide still shows the show you're "watching".
           showing: currentTape ? currentTape.title : at.entry.title,
+          showingBlurb: (currentTape || at.entry).blurb || '',
           next: upcoming.slice(1).filter((e) => e.kind === 'tape').slice(0, 3).map(slim),
           nextUp: upcoming[1] ? slim(upcoming[1]) : null,
         });

@@ -117,7 +117,8 @@ function renderInfo() {
   const cur = n.current;
   const t = serverNow();
   $('info-title').textContent = n.showing;
-  $('info-sub').textContent = cur.kind === 'break' ? 'Commercial break' : `From the Internet Archive · ${cur.itemId}`;
+  $('info-sub').textContent =
+    cur.kind === 'break' ? 'Commercial break' : n.showingBlurb || `From the Internet Archive · ${cur.itemId}`;
   const pct = Math.min(100, Math.max(0, ((t - cur.startMs) / (cur.endMs - cur.startMs)) * 100));
   $('info-bar').style.width = `${pct}%`;
   $('info-left').textContent = `${fmtLeft((cur.endMs - t) / 1000)} LEFT`;
@@ -308,7 +309,7 @@ function renderGuide(from, to) {
   $('guide-eyebrow').textContent = sel ? `Now · Channel ${sel.num}` : '';
   $('guide-prev-num').textContent = sel ? sel.num : '--';
   $('guide-title').textContent = nowSlot ? nowSlot.title : sel?.name || '';
-  $('guide-blurb').textContent = sel ? `${sel.name}. ${sel.blurb}` : '';
+  $('guide-blurb').textContent = sel ? nowSlot?.blurb || `${sel.name}. ${sel.blurb}` : '';
   state.guideRange = [from, to];
 }
 function moveGuide(d) {

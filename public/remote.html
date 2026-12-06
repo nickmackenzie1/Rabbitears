@@ -32,6 +32,7 @@ h2{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint
 .chs{display:flex;flex-direction:column;gap:6px}
 .chs button{display:flex;align-items:center;gap:14px;text-align:left;padding:0 14px;border-color:var(--line)}
 .chs .n{font-family:'VT323',monospace;font-size:28px;color:var(--accent);width:34px}
+.chs img{width:36px;height:36px;flex:none}
 .msg{color:var(--faint);font-size:14px;min-height:20px;margin-top:8px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .make{display:flex;flex-direction:column;gap:8px}
@@ -140,9 +141,10 @@ async function loadChannels(profile) {
   box.innerHTML = '';
   for (const c of channels) {
     const b = document.createElement('button');
-    b.innerHTML = '<span class="n"></span><span></span>';
+    b.innerHTML = '<span class="n"></span><img alt="" width="36" height="36"><span></span>';
     b.children[0].textContent = c.num;
-    b.children[1].textContent = c.name;
+    b.children[1].src = c.icon || '';
+    b.children[2].textContent = c.name;
     b.addEventListener('click', () => send('tune', c.id));
     if (!c.custom) { box.appendChild(b); continue; }
     // Channels you made can be removed.

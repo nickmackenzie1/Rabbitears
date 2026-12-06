@@ -79,6 +79,7 @@ channel is a good candidate if it's slow).
 | Pop-up facts on/off | V | L3 (stick click) | POP-UPS |
 | Announcer on/off | A | | ANNOUNCER |
 | Power (back to profiles) | O | | POWER |
+| Station bug on/off | B | | |
 | Full screen | F | | |
 
 **Phone remote:** open `/remote` (e.g. `tv.mackenzie.house/remote`) and add
@@ -159,6 +160,28 @@ to it while the tapes gather.
 the titles the box has found and suggests up to five new channels, with a
 line on what it noticed. ADD IT or NO THANKS. Channels you made show a ✕ in
 the remote's list to remove them.
+
+## Station marks
+
+Every channel has its own mark: a shape and colour with its call letters,
+shown as a faint bug in the corner during shows (B toggles it), next to the
+channel number, and in the guide, Cable Guide and phone remote. Change one:
+
+```json
+"icon": { "shape": "tv", "color": "#2F6FED", "text": "TOON" }
+```
+
+Shapes: `tv` (with rabbit ears), `circle`, `square`, `pill`, `diamond`,
+`shield`. Set `"bug": false` on channels whose tapes already have a logo
+burned in.
+
+To use a logo image of your own, either drop it in `data/logos/<channel id>.png`
+(or `.svg`, `.webp`, `.jpg`), or put its address on the channel and the box
+downloads it once:
+
+```json
+"logo": "https://…/your-logo.png"
+```
 
 ## Weather alerts
 

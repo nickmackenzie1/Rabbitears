@@ -195,3 +195,13 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .cg-picks .eyebrow { margin-bottom: 4px; }
 .cg-picks div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 .cg-picks .mono { color: var(--accent); font-size: 22px; margin-right: 8px; }
+
+/* ---------- station marks ---------- */
+.bug { position: absolute; right: 4.4vw; bottom: 6vh; width: clamp(48px, 5vw, 80px); height: auto; opacity: .45; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); transition: opacity .4s; }
+.tv.crt .bug { opacity: .35; }
+.osd-row { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.osd-icon { width: clamp(56px, 6vw, 96px); height: auto; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+.row-label img { width: 36px; height: 36px; flex: none; }
+.cg-row { grid-template-columns: 170px 1fr 1fr; }
+.cg-row .n { display: flex; align-items: center; gap: 12px; }
+.cg-row .n img { width: 40px; height: 40px; }

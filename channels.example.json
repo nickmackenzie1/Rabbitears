@@ -307,6 +307,10 @@
         "query": "subject:(commercials) AND year:[1995 TO 2008]",
         "seconds": 90,
         "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "shield",
+        "color": "#1C1A18"
       }
     },
     {
@@ -325,6 +329,10 @@
         "query": "(christmas OR holiday OR toys) AND subject:(commercials)",
         "seconds": 90,
         "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "circle",
+        "color": "#C62828"
       }
     },
     {

@@ -14,6 +14,7 @@
 <body>
 <main id="tv" class="tv">
   <video id="video" playsinline preload="auto"></video>
+  <img id="bug" class="bug" alt="" hidden>
 
   <!-- Up next card between movies -->
   <section id="upnext" class="card upnext" hidden>
@@ -79,7 +80,7 @@
   <div id="onair" class="onair fade"><span class="dot"></span>On air</div>
 
   <div id="osd" class="osd fade" aria-live="polite">
-    <div id="osd-num" class="osd-num">--</div>
+    <div class="osd-row"><img id="osd-icon" class="osd-icon" alt="" hidden><div id="osd-num" class="osd-num">--</div></div>
     <div id="osd-call" class="osd-call"></div>
   </div>
 

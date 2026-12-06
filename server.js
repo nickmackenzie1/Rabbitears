@@ -14,6 +14,7 @@ import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, o
 import { getForecast } from './lib/weather.js';
 import { stationAt } from './lib/station.js';
 import { getAlerts } from './lib/alerts.js';
+import { iconSvg } from './lib/icons.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8790);
@@ -288,6 +289,8 @@ function publicChannel(ch) {
     bedtime: onBedtime(ch),
     hours: ch.hours || null,
     custom: !!ch.custom,
+    icon: `/api/icons/${encodeURIComponent(ch.id)}.svg`,
+    bug: ch.bug !== false,
     made: ch.made || null,
   };
 }
@@ -570,6 +573,30 @@ async function announce(prompt) {
 const spokenTime = (ms) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(':00', '').replace(/\s?[ap]\.?m\.?/i, '');
 
+// ---------- your own logos ----------
+// A channel's "logo" can be an image URL you've picked; it's downloaded once
+// into data/logos/<id>.<ext> (change the URL or delete the file to refetch).
+const logoTried = new Map();
+async function fetchLogo(ch) {
+  const dir = path.join(DATA, 'logos');
+  const stamp = path.join(dir, `${ch.id}.source`);
+  const have = await fs.readFile(stamp, 'utf8').catch(() => '');
+  if (have === ch.logo) return;
+  if (Date.now() - (logoTried.get(ch.logo) || 0) < 10 * 60e3) return; // don't hammer a bad URL
+  logoTried.set(ch.logo, Date.now());
+  const res = await fetch(ch.logo, { headers: { 'User-Agent': 'RabbitEars (self-hosted)' } });
+  const type = (res.headers.get('content-type') || '').split(';')[0];
+  const ext = { 'image/svg+xml': 'svg', 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg' }[type];
+  if (!res.ok || !ext) throw new Error(`${res.status} ${type || 'unknown type'}`);
+  const body = Buffer.from(await res.arrayBuffer());
+  if (body.length > 2e6) throw new Error('image over 2 MB');
+  await fs.mkdir(dir, { recursive: true });
+  for (const e of ['svg', 'png', 'webp', 'jpg']) await fs.rm(path.join(dir, `${ch.id}.${e}`), { force: true });
+  await fs.writeFile(path.join(dir, `${ch.id}.${ext}`), body);
+  await fs.writeFile(stamp, ch.logo);
+  console.log(`[logo] ${ch.id}: saved from ${ch.logo}`);
+}
+
 // ---------- my tapes ----------
 async function saveTapes() {
   await fs.writeFile(tapesFile, JSON.stringify(myTapes, null, 1));
@@ -618,6 +645,8 @@ const MIME = {
   '.png': 'image/png',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
 };
 async function serveStatic(req, res, urlPath) {
   let rel = urlPath === '/' ? '/index.html' : urlPath === '/remote' ? '/remote.html' : urlPath;
@@ -632,7 +661,7 @@ async function serveStatic(req, res, urlPath) {
   }
 }
 
-const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit', 'like', 'nope', 'facts', 'announcer']);
+const COMMANDS = new Set(['up', 'down', 'tune', 'guide', 'info', 'ok', 'back', 'left', 'right', 'mute', 'power', 'crt', 'pause', 'rewind', 'forward', 'live', 'tape', 'volup', 'voldown', 'digit', 'like', 'nope', 'facts', 'announcer', 'bug']);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -865,6 +894,23 @@ const server = http.createServer(async (req, res) => {
     if (a === 'channels' && b && !c && req.method === 'DELETE') {
       const removed = await removeChannel(b);
       return send(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'only channels you made can be removed' });
+    }
+
+    // Station marks: your own image from data/logos if there is one, else the drawn one.
+    if (a === 'icons' && b) {
+      const id = b.replace(/\.svg$/, '');
+      const ch = channels.find((x) => x.id === id);
+      if (!ch) return send(res, 404, { error: 'no such channel' });
+      if (ch.logo && /^https?:\/\//.test(ch.logo)) await fetchLogo(ch).catch((err) => console.warn(`[logo] ${ch.id}: ${err.message}`));
+      for (const ext of ['svg', 'png', 'webp', 'jpg']) {
+        const f = path.join(DATA, 'logos', `${id}.${ext}`);
+        if (existsSync(f)) {
+          res.writeHead(200, { 'Content-Type': MIME[`.${ext}`] || (ext === 'jpg' ? 'image/jpeg' : `image/${ext}`), 'Cache-Control': 'max-age=300' });
+          return res.end(await fs.readFile(f));
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=300' });
+      return res.end(iconSvg(ch));
     }
 
     // Environment Canada watches and warnings, for the crawl.

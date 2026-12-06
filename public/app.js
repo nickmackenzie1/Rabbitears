@@ -26,6 +26,7 @@ const state = {
   crt: store.get('crt') === '1',
   facts: store.get('facts') === '1',
   announcer: store.get('announcer') !== '0',
+  bugs: store.get('bugs') !== '0',
   lastBlocks: {},
   goodnightFor: 0,
   screenId: store.get('screen') || `tv-${Math.random().toString(36).slice(2, 8)}`,
@@ -140,6 +141,8 @@ function showOsd(ms = 4000) {
   const ch = current();
   $('osd-num').textContent = ch ? ch.num : '--';
   $('osd-call').textContent = ch ? ch.call : '';
+  const icon = $('osd-icon');
+  if (ch?.icon) { icon.src = ch.icon; icon.hidden = false; } else icon.hidden = true;
   flash($('osd'), ms);
   flash($('onair'), ms);
 }
@@ -205,6 +208,7 @@ function hideLayers() {
   tvEl.classList.remove('cg');
   clearTimeout(timers.end);
   clearBubbles();
+  $('bug').hidden = true;
   stopWeather();
   toneOff();
   clearTimeout(timers.mode);
@@ -297,6 +301,14 @@ function stopWeather() {
   wxTimer = null;
 }
 
+// ---------- station bug ----------
+function showBug(ch) {
+  const bug = $('bug');
+  if (!state.bugs || !ch?.icon || ch.bug === false) return (bug.hidden = true);
+  bug.src = ch.icon;
+  bug.hidden = false;
+}
+
 // ---------- pop-up facts ----------
 let bubbleTimers = [];
 function clearBubbles() {
@@ -369,7 +381,7 @@ async function startCableGuide(now, seq) {
       const cur = r.slots.find((s) => s.startMs <= t && s.endMs > t);
       const nxt = r.slots.find((s) => s.startMs > t);
       const title = cur ? cur.title : r.type === 'tapes' ? 'Nothing taped yet' : r.name;
-      return `<div class="cg-row"><div class="n">${esc(r.num)}<small>${esc(r.call)}</small></div><div class="t">${esc(title)}</div>
+      return `<div class="cg-row"><div class="n">${esc(r.num)}${r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<small>${esc(r.call)}</small>`}</div><div class="t">${esc(title)}</div>
         <div class="nx">${cur?.kind === 'offair' ? `Back on at <span class="mono">${fmtClock(cur.endMs)}</span>` : nxt ? `<span class="mono">${fmtClock(nxt.startMs)}</span>${esc(nxt.title)}` : ''}</div></div>`;
     })
     .join('');
@@ -550,6 +562,7 @@ async function tune(index, { quiet = false } = {}) {
   } else if (cur) {
     playAt(cur, seq);
     scheduleFacts(cur, seq);
+    showBug(ch);
     // Station block changes get an announcement, once per block.
     if (now.block) {
       const prev = state.lastBlocks[ch.id];
@@ -698,9 +711,10 @@ function renderGuide(from, to) {
     row.className = 'row' + (i === state.guideSel ? ' sel' : '');
     const label = document.createElement('div');
     label.className = 'row-label';
-    label.innerHTML = '<span class="mono"></span><span class="call"></span>';
+    label.innerHTML = '<span class="mono"></span><img alt=""><span class="call"></span>';
     label.children[0].textContent = r.num;
-    label.children[1].textContent = r.call;
+    label.children[1].src = r.icon || '';
+    label.children[2].textContent = r.call;
     const slots = document.createElement('div');
     slots.className = 'row-slots';
     if (!r.slots.length) {
@@ -919,6 +933,12 @@ function action(cmd, arg) {
     case 'right': return vcrForward();
     case 'live': return goLive();
     case 'tape': return tapeIt();
+    case 'bug':
+      state.bugs = !state.bugs;
+      store.set('bugs', state.bugs ? '1' : '0');
+      if (state.bugs && state.now?.mode === 'tv') showBug(current());
+      else $('bug').hidden = true;
+      return toast(state.bugs ? 'STATION BUG ON' : 'STATION BUG OFF', 1200);
     case 'like': return rate('up');
     case 'nope': return rate('down');
     case 'facts':
@@ -941,7 +961,7 @@ const KEYS = {
   ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', Escape: 'back', Backspace: 'back', BrowserBack: 'back',
   g: 'guide', i: 'info', ' ': 'info', m: 'mute', c: 'crt', p: 'pause', k: 'pause', MediaPlayPause: 'pause',
-  l: 'live', r: 'tape', f: 'fullscreen', u: 'like', n: 'nope', v: 'facts', a: 'announcer', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
+  l: 'live', r: 'tape', f: 'fullscreen', u: 'like', n: 'nope', v: 'facts', a: 'announcer', b: 'bug', '+': 'volup', '=': 'volup', '-': 'voldown', o: 'power',
   MediaRewind: 'rewind', MediaFastForward: 'forward',
 };
 document.addEventListener('keydown', (e) => {

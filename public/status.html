@@ -166,7 +166,7 @@ function render(s) {
         : c.ready ? '<span class="dot ok"></span>On the air'
         : '<span class="dot bad"></span>No tapes';
       const canGather = !['cableguide', 'ondemand', 'tapes'].includes(c.type);
-      return `<tr><td class="n">${esc(c.num)}</td><td><img src="${esc(c.icon)}" alt=""></td><td>${esc(c.name)}</td>
+      return `<tr><td class="n">${esc(c.num)}</td><td><img src="${esc(c.icon)}" alt=""></td><td><a href="#" data-tapes="${esc(c.id)}">${esc(c.name)}</a></td>
         <td><span class="state">${state}</span></td><td class="num">${c.type === 'weather' || c.type === 'cableguide' || c.type === 'ondemand' ? '' : c.tapes}</td>
         <td class="num hide-sm">${c.inLibrary || ''}</td><td class="hide-sm" style="color:var(--faint)">${canGather && c.type !== 'station' ? ago(c.builtAt) : ''}</td>
         <td>${canGather ? `<button data-refresh="${esc(c.id)}" ${job ? 'disabled' : ''}>GATHER</button>` : ''}</td></tr>`;
@@ -181,6 +181,23 @@ function render(s) {
         .join('')
     : '<div class="empty">Nothing yet.</div>';
 }
+
+// Tap a channel name: its tapes with Ollama's titles and summaries.
+document.addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-tapes]')?.dataset.tapes;
+  if (!id) return;
+  e.preventDefault();
+  const row = e.target.closest('tr');
+  if (row.nextElementSibling?.classList.contains('tapes')) return row.nextElementSibling.remove();
+  const res = await fetch(`/api/ondemand/${encodeURIComponent(id)}`).catch(() => null);
+  const { items = [] } = res && res.ok ? await res.json() : {};
+  const tr = document.createElement('tr');
+  tr.className = 'tapes';
+  tr.innerHTML = `<td colspan="8"><div style="max-height:420px;overflow:auto;padding:4px 0 12px 54px">${
+    items.length ? items.map((i) => `<div style="padding:8px 0;border-bottom:1px solid #24211e"><div style="font-weight:500">${esc(i.title)}${i.year ? ` <span style="color:var(--faint)">· ${esc(i.year)}</span>` : ''}${i.duration ? ` <span style="color:var(--faint)">· ${Math.round(i.duration / 60)} min</span>` : ''}</div><div style="color:var(--dim);font-size:14px">${esc(i.blurb || 'No summary')}</div></div>`).join('') : '<div class="empty">No tapes listed.</div>'
+  }</div></td>`;
+  row.after(tr);
+});
 
 document.addEventListener('click', async (e) => {
   const id = e.target.closest('[data-refresh]')?.dataset.refresh;

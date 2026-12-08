@@ -128,3 +128,21 @@ test('pickVideos names each programme when an item holds several', () => {
   assert.ok(v[0].title.startsWith('80s Ads — '));
   assert.equal(v[0].url, 'https://archive.org/download/ads-80s/cereal%20ad.mp4');
 });
+
+test('frames: picks the saved still nearest the moment you tune in', async () => {
+  const { frameUrl } = await import('../lib/archive.js');
+  const meta = {
+    metadata: { identifier: 'tgif-1994', title: 'TGIF 1994' },
+    files: [
+      { name: 'TGIF 1994.mp4', source: 'original', format: 'h.264', length: '7200' },
+      { name: 'TGIF 1994.thumbs/TGIF 1994_000001.jpg', format: 'Thumbnail' },
+      { name: 'TGIF 1994.thumbs/TGIF 1994_000060.jpg', format: 'Thumbnail' },
+      { name: 'TGIF 1994.thumbs/TGIF 1994_000120.jpg', format: 'Thumbnail' },
+    ],
+  };
+  const [v] = pickVideos(meta);
+  assert.deepEqual(v.frames.s, [1, 60, 120]);
+  assert.equal(frameUrl(v, 95), 'https://archive.org/download/tgif-1994/TGIF%201994.thumbs/TGIF%201994_000060.jpg');
+  assert.equal(frameUrl(v, 0), 'https://archive.org/download/tgif-1994/TGIF%201994.thumbs/TGIF%201994_000001.jpg');
+  assert.equal(frameUrl({ id: 'x y' }, 10), 'https://archive.org/services/img/x%20y');
+});

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectVideos, searchItems } from './lib/archive.js';
+import { collectVideos, searchItems, frameUrl } from './lib/archive.js';
 import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js';
 import { aiInfo, aiStats, aiAvailable, curateTapes, AI_VERSION, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
 import { voiceAvailable, speak } from './lib/voice.js';
@@ -390,6 +390,7 @@ function nowOn(ch, now = Date.now(), profile = '') {
     }
     const e = x.entry;
     const cur = { ...slim({ ...e, startMs: x.startMs, endMs: x.endMs }), url: e.url, offset: (now - x.startMs) / 1000 };
+    if (e.url) cur.frame = frameUrl(e, cur.offset);
     // The card before a block change should name what the new block opens with.
     if (e.kind === 'upnext' && nextUp?.entry.kind === 'tape') {
       cur.nextTitle = nextUp.entry.title;
@@ -439,7 +440,7 @@ function nowOn(ch, now = Date.now(), profile = '') {
   return {
     ...base,
     mode: 'tv',
-    current: { ...slim(cur), url: at.entry.url, offset: at.offset },
+    current: { ...slim(cur), url: at.entry.url, offset: at.offset, frame: at.entry.url ? frameUrl(at.entry, at.offset) : null },
     showing: at.entry.kind === 'upnext' ? at.entry.nextTitle : currentTape ? currentTape.title : at.entry.title,
     showingBlurb: at.entry.kind === 'upnext' ? at.entry.nextBlurb : (currentTape || at.entry).blurb || '',
     next: upcoming.slice(1).filter((e) => e.kind === 'tape').slice(0, 3).map(slim),

@@ -337,3 +337,12 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
   .wx-text p { font-size: 22px; }
   .upnext-title { font-size: 30px; } .upnext-blurb { font-size: 16px; }
 }
+
+/* ---------- tuning in: the picture comes through the static ---------- */
+.tuneframe { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none;
+  filter: saturate(.4) contrast(1.4) brightness(.8) blur(2px); transition: opacity .5s ease-out, filter .5s; }
+.tuneframe.in { opacity: .92; filter: saturate(.85) contrast(1.15) brightness(.95) blur(.5px); transition: opacity 1.8s ease-in, filter 2.2s ease-in;
+  animation: vhold 2.6s steps(10) infinite; }
+@keyframes vhold { 0% { transform: none; } 12% { transform: translateY(-2%) skewX(.8deg); } 24% { transform: translateY(1%); } 36%, 100% { transform: none; } }
+.static.on.ghost { opacity: .4; transition: opacity 1.8s ease-in; }
+.tv.guide-open .tuneframe { display: none; }

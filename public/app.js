@@ -103,7 +103,29 @@ function staticOn() {
     hiss = src;
   }
 }
+// While a channel loads: a still of the moment you're tuning into fades in
+// through the static, like the signal locking in.
+const tuneFrame = $('tuneframe');
+function frameIn(url, seq) {
+  frameOut(true);
+  if (!url) return;
+  tuneFrame.onload = () => {
+    if (seq !== state.tuneSeq || !staticCanvas.classList.contains('on')) return;
+    tuneFrame.classList.add('in');
+    staticCanvas.classList.add('ghost');
+  };
+  tuneFrame.onerror = () => frameOut(true);
+  tuneFrame.src = url;
+}
+function frameOut(now = false) {
+  staticCanvas.classList.remove('ghost');
+  if (!tuneFrame.classList.contains('in')) return;
+  tuneFrame.classList.remove('in');
+  if (now) tuneFrame.removeAttribute('src');
+}
+
 function staticOff() {
+  frameOut();
   staticCanvas.classList.remove('on');
   if (staticRaf) cancelAnimationFrame(staticRaf);
   staticRaf = null;
@@ -552,6 +574,7 @@ async function tune(index, { quiet = false } = {}) {
 
   const now = res.body;
   const cur = now.current;
+  if (!quiet && cur?.frame && (now.mode === 'tv' || now.mode === 'signoff') && cur.kind !== 'upnext') frameIn(cur.frame, seq);
   if (now.mode === 'offair') {
     video.removeAttribute('src');
     video.load();

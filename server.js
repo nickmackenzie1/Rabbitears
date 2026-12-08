@@ -315,7 +315,7 @@ function publicChannel(ch) {
     bedtime: onBedtime(ch),
     hours: ch.hours || null,
     custom: !!ch.custom,
-    icon: `/api/icons/${encodeURIComponent(ch.id)}.svg`,
+    icon: `/api/icons/${encodeURIComponent(ch.id)}.svg?v=${iconVersion}`,
     bug: ch.bug !== false,
     made: ch.made || null,
   };
@@ -721,9 +721,49 @@ function onDemandMenu(profile) {
   if (mine.length && (!profile || allowed.has('my-tapes'))) cats.push({ id: 'my-tapes', name: 'My Tapes', count: mine.length });
   for (const c of channels) {
     if (!counts[c.id] || !allowed.has(c.id)) continue;
-    cats.push({ id: c.id, name: c.name, num: String(c.num).padStart(2, '0'), icon: `/api/icons/${encodeURIComponent(c.id)}.svg`, count: counts[c.id] });
+    cats.push({ id: c.id, name: c.name, num: String(c.num).padStart(2, '0'), icon: `/api/icons/${encodeURIComponent(c.id)}.svg?v=${iconVersion}`, count: counts[c.id] });
   }
   return { categories: cats };
+}
+
+// ---------- refresh everything ----------
+// Pages add ?v= to channel marks, so bumping this makes every screen fetch them again.
+let iconVersion = Date.now();
+let refreshing = false;
+
+// Ollama rewrites every title and summary (from the cache, no Archive trip),
+// then TMDB re-matches posters and plots, and network logos download again.
+async function refreshExtras({ ai = true, tmdb = true, logos = true } = {}) {
+  if (refreshing) return false;
+  refreshing = true;
+  (async () => {
+    try {
+      if (logos) {
+        const dir = path.join(DATA, 'logos');
+        for (const ch of channels) {
+          if (!ch.tmdbNetwork) continue;
+          for (const e of ['svg', 'png', 'webp', 'jpg', 'source']) await fs.rm(path.join(dir, `${ch.id}.${e}`), { force: true });
+          const raw = (config.channels || []).find((c) => c.id === ch.id);
+          if (!raw?.logo) delete ch.logo; // forget the address we looked up, so it's looked up again
+        }
+        logoTried.clear();
+        iconVersion = Date.now();
+      }
+      if (ai && (await aiAvailable())) {
+        db.cache.forgetReviews();
+        const queued = new Map(channels.filter((c) => !c.type).map((ch) => [ch.id, jobs.make('gather', `${ch.num} ${ch.name}`, { channelId: ch.id, queued: true })]));
+        for (const ch of channels.filter((c) => !c.type)) await ensure(ch, { force: false, job: queued.get(ch.id) });
+        for (const ch of channels.filter((c) => c.type === 'station')) await ensure(ch);
+      }
+      if (tmdb && tmdbKey()) {
+        db.enrich.clear();
+        await enrichLibrary();
+      }
+    } finally {
+      refreshing = false;
+    }
+  })();
+  return true;
 }
 
 // ---------- TMDB ----------
@@ -1147,6 +1187,11 @@ const server = http.createServer(async (req, res) => {
         clearInterval(tick);
       });
       return;
+    }
+    if (a === 'refresh-extras' && req.method === 'POST') {
+      const opts = await readBody(req).catch(() => ({}));
+      const started = await refreshExtras(opts);
+      return send(res, started ? 202 : 409, started ? { ok: true } : { error: 'already refreshing' });
     }
     if (a === 'refresh-all' && req.method === 'POST') {
       (async () => {

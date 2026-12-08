@@ -107,6 +107,7 @@ button:disabled{opacity:.5;cursor:default}
     <h2>Channels</h2>
     <div class="actions" style="margin-bottom:12px">
       <button id="refresh-all">GATHER EVERYTHING AGAIN</button>
+      <button id="extras" class="primary">REFRESH TITLES, SUMMARIES, POSTERS &amp; LOGOS</button>
       <button id="ideas">LOOK FOR CHANNEL IDEAS</button>
       <a href="/remote" style="align-self:center;margin-left:auto">Phone remote</a>
     </div>
@@ -326,6 +327,16 @@ $('refresh-all').addEventListener('click', async (e) => {
   e.target.disabled = true;
   await fetch('/api/refresh-all', { method: 'POST' });
   setTimeout(() => (e.target.disabled = false), 5000);
+});
+$('extras').addEventListener('click', async (e) => {
+  if (!confirm('Have Ollama rewrite every title and summary, then fetch posters, plots and network logos again? It runs in the background and can take a while.')) return;
+  e.target.disabled = true;
+  const res = await fetch('/api/refresh-extras', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null);
+  e.target.textContent = res && res.status === 202 ? 'REFRESHING… (SEE BELOW)' : res && res.status === 409 ? 'ALREADY REFRESHING' : 'COULDN’T START';
+  setTimeout(() => {
+    e.target.disabled = false;
+    e.target.innerHTML = 'REFRESH TITLES, SUMMARIES, POSTERS &amp; LOGOS';
+  }, 15000);
 });
 $('ideas').addEventListener('click', async (e) => {
   e.target.disabled = true;

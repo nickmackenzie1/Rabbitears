@@ -6,7 +6,8 @@
       "saturday-90s",
       "ytv",
       "snick-tgif",
-      "christmas"
+      "christmas",
+      "teletoon"
     ],
     "signoffQuery": "(\"sign off\" OR \"sign-off\" OR signoff OR \"station closedown\") AND (tv OR station OR anthem)"
   },
@@ -33,7 +34,8 @@
         "snick-tgif",
         "christmas",
         "weather",
-        "cable-guide"
+        "cable-guide",
+        "teletoon"
       ]
     }
   ],
@@ -200,6 +202,30 @@
       "minMinutes": 10
     },
     {
+      "id": "teletoon",
+      "num": 8,
+      "call": "TELE",
+      "name": "Teletoon",
+      "since": 2,
+      "addTo": [
+        "kids",
+        "bedtime"
+      ],
+      "blurb": "Canada's cartoon channel from 1997 on: the shows, the bumpers, the ads.",
+      "query": "(teletoon OR \"tele toon\") AND (commercials OR bumpers OR bumps OR broadcast OR \"off air\" OR vhs OR recording)",
+      "minMinutes": 5,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1997 TO 2005]",
+        "seconds": 90,
+        "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "circle",
+        "color": "#7A5AF5"
+      }
+    },
+    {
       "id": "snick-tgif",
       "num": 9,
       "call": "SNICK",
@@ -343,5 +369,6 @@
       "type": "tapes",
       "blurb": "Everything you've taped, on a loop."
     }
-  ]
+  ],
+  "lineupVersion": 2
 }

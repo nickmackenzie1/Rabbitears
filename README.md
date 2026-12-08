@@ -73,6 +73,7 @@ to the TV's menu.
 | 05 | YTV | |
 | 06 | Channel 6 Local | a real weekly schedule built from the other channels: cartoons Saturday mornings and weekday mornings, after-school shows, news at six, TGIF on Fridays, Sunday night animation, a movie at nine, late night at eleven |
 | 07 | MuchMusic | |
+| 08 | Teletoon | Canada's cartoon channel from 1997: shows, bumpers and ads; Kids profile, signs off at bedtime |
 | 09 | SNICK & TGIF | |
 | 11 | News '90s | |
 | 12 | Movie Night | Superchannel, First Choice, The Movie Network, *Dinner and a Movie*; movies start on the hour or half hour with an "Up next" card |
@@ -255,6 +256,12 @@ sudo firewall-cmd --permanent --add-port=8790/tcp && sudo firewall-cmd --reload
 ```
 
 Caddy: `tv.mackenzie.house { reverse_proxy 127.0.0.1:8790 }`
+
+## New channels
+
+When a new channel is added to the defaults (each has `"since"`), it joins your
+lineup once on the next start, at its usual number if that's free. Remove it
+and it stays removed. `lineupVersion` in `channels.json` tracks this.
 
 ## Editing channels
 

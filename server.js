@@ -51,6 +51,7 @@ async function loadChannels() {
   }
   const parsed = JSON.parse(await fs.readFile(channelsFile, 'utf8'));
   config = Array.isArray(parsed) ? { channels: parsed } : parsed;
+  await addNewDefaults();
   channels = (config.channels || [])
     .filter((c) => c && c.enabled !== false)
     .filter((c) => c && c.id && (c.query || ['weather', 'tapes', 'cableguide', 'ondemand'].includes(c.type) || (c.type === 'station' && Array.isArray(c.blocks))))
@@ -59,6 +60,41 @@ async function loadChannels() {
   if (!channels.some((c) => c.type === 'ondemand')) {
     channels.unshift({ id: 'on-demand', num: 0, call: 'OD', name: 'On Demand', type: 'ondemand', blurb: 'Every programme the box has found, from the start.', icon: { shape: 'pill', color: '#F2EEE6' } });
   }
+}
+
+// New channels added to the defaults after you started (each marked "since": N)
+// join your lineup once. Ones you've removed since stay removed.
+async function addNewDefaults() {
+  let example;
+  try {
+    example = JSON.parse(await fs.readFile(path.join(here, 'channels.example.json'), 'utf8'));
+  } catch {
+    return;
+  }
+  const have = Number(config.lineupVersion || 1);
+  const latest = Number(example.lineupVersion || 1);
+  if (have >= latest || !Array.isArray(config.channels)) return;
+  const added = [];
+  for (const c of example.channels || []) {
+    if (!(Number(c.since) > have) || config.channels.some((x) => x.id === c.id)) continue;
+    const { since, addTo = [], ...ch } = c;
+    if (config.channels.some((x) => Number(x.num) === Number(ch.num) && x.enabled !== false)) {
+      let n = 30;
+      while (config.channels.some((x) => Number(x.num) === n)) n++;
+      ch.num = n; // its usual number is taken in your lineup
+    }
+    config.channels.push(ch);
+    if (addTo.includes('kids')) {
+      const kids = (config.profiles || []).find((p) => p.id === 'kids');
+      if (kids && Array.isArray(kids.channels) && !kids.channels.includes(ch.id)) kids.channels.push(ch.id);
+    }
+    if (addTo.includes('bedtime') && Array.isArray(config.bedtime?.channels) && !config.bedtime.channels.includes(ch.id)) config.bedtime.channels.push(ch.id);
+    added.push(`${ch.num} ${ch.name}`);
+  }
+  config.lineupVersion = latest;
+  await fs.copyFile(channelsFile, `${channelsFile}.bak`).catch(() => {});
+  await fs.writeFile(channelsFile, JSON.stringify(config, null, 2));
+  if (added.length) console.log(`[rabbitears] new channels added to your lineup: ${added.join(', ')}`);
 }
 
 // ---------- ratings ----------

@@ -37,13 +37,15 @@
     </div>
   </section>
 
-  <!-- Weather channel -->
+  <!-- Weather channel (weather.js) -->
   <section id="weather" class="weather" hidden>
+    <div id="wx-sky" class="wx-sky"><i class="cl c1"></i><i class="cl c2"></i><i class="cl c3"></i><i class="stars"></i><canvas id="wx-precip"></canvas></div>
     <header class="wx-head">
       <div id="wx-heading" class="wx-heading">Current Conditions</div>
       <div class="wx-headright"><div id="wx-place" class="wx-place"></div><div id="wx-clock" class="mono wx-clock"></div></div>
     </header>
-    <div id="wx-body" class="wx-body"></div>
+    <div id="wx-progress" class="wx-progress"></div>
+    <div id="wx-stage" class="wx-stage"></div>
     <footer class="wx-ticker"><div id="wx-ticker" class="mono"></div></footer>
   </section>
 

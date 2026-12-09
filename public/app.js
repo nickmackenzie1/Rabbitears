@@ -1,3 +1,4 @@
+import { startWeather, stopWeather } from './weather.js';
 // Rabbit Ears TV front end.
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -232,7 +233,6 @@ setInterval(() => {
   const c = fmtClock(serverNow());
   $('clock').textContent = c;
   $('guide-clock').textContent = c;
-  $('wx-clock').textContent = c;
   $('cg-clock').textContent = c;
   $('vod-clock').textContent = c;
   if ($('info').classList.contains('show')) renderInfo();
@@ -270,81 +270,9 @@ function renderUpNext() {
   $('upnext-count').textContent = left > 0 ? `Starting in ${fmtMmSs(left)}` : '';
 }
 
-// ---------- weather channel ----------
-let wxTimer = null;
-let wxData = null;
-const ICONS = {
-  sun: '<circle cx="12" cy="12" r="5" fill="#ffd24a"/><g stroke="#ffd24a" stroke-width="2"><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></g>',
-  partly: '<circle cx="9" cy="9" r="4" fill="#ffd24a"/><path d="M7 19h11a4 4 0 0 0 0-8 6 6 0 0 0-11 2 3 3 0 0 0 0 6z" fill="#e8eefc"/>',
-  cloud: '<path d="M6 19h12a4.5 4.5 0 0 0 0-9 6.5 6.5 0 0 0-12.5 2A3.5 3.5 0 0 0 6 19z" fill="#e8eefc"/>',
-  rain: '<path d="M6 15h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 15z" fill="#e8eefc"/><g stroke="#7fb2ff" stroke-width="2"><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/></g>',
-  snow: '<path d="M6 15h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 15z" fill="#e8eefc"/><g fill="#fff"><circle cx="8" cy="19" r="1.3"/><circle cx="12" cy="21" r="1.3"/><circle cx="16" cy="19" r="1.3"/></g>',
-  storm: '<path d="M6 14h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5 2A3 3 0 0 0 6 14z" fill="#c9d3ea"/><path d="M12 14l-3 5h3l-2 4 5-6h-3l2-3z" fill="#ffd24a"/>',
-  fog: '<g stroke="#e8eefc" stroke-width="2"><path d="M3 9h18M5 13h14M3 17h18"/></g>',
-};
-const icon = (name, size) => `<svg class="wx-icon" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.cloud}</svg>`;
-const dayName = (date, i) => (i === 0 ? 'Today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'short' }));
+// ---------- weather channel (see weather.js) ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-
-function wxScreens(w) {
-  const c = w.current;
-  const d = w.days;
-  return [
-    {
-      heading: 'Current Conditions',
-      html: `<div class="wx-now"><div class="temp">${c.temp}°</div><div><div class="cond">${icon(c.icon, '56px')} ${esc(c.text)}</div>
-        <div class="wx-stats"><span>Feels like</span><span>${c.feels}°</span><span>Humidity</span><span>${c.humidity}%</span>
-        <span>Wind</span><span>${c.windDir} ${c.wind} km/h</span>${c.pressure ? `<span>Pressure</span><span>${c.pressure} kPa</span>` : ''}</div></div></div>`,
-    },
-    {
-      heading: 'Local Forecast',
-      html: `<div class="wx-text"><p><b>Today…</b> ${esc(d[0].text)}. High ${d[0].hi}°.${d[0].pop != null ? ` Chance of precipitation ${d[0].pop}%.` : ''}</p>
-        <p><b>Tonight…</b> Low ${d[0].lo}°.</p>
-        <p><b>${esc(dayName(d[1].date, 1))}…</b> ${esc(d[1].text)}. High ${d[1].hi}°, low ${d[1].lo}°.</p></div>`,
-    },
-    {
-      heading: 'Extended Forecast',
-      html: `<div class="wx-days">${d
-        .slice(1, 6)
-        .map((x, i) => `<div class="wx-day"><div class="dname">${esc(dayName(x.date, i + 1))}</div>${icon(x.icon, '72px')}<div class="dtext">${esc(x.text)}</div><div class="dtemps">${x.hi}° <small>${x.lo}°</small></div></div>`)
-        .join('')}</div>`,
-    },
-  ];
-}
-function renderWeather() {
-  if (!wxData) return;
-  const screens = wxScreens(wxData);
-  // Every TV shows the same screen at the same time.
-  const i = Math.floor(serverNow() / 10000) % screens.length;
-  $('wx-heading').textContent = screens[i].heading;
-  $('wx-body').innerHTML = screens[i].html;
-  $('wx-place').textContent = wxData.place;
-  const c = wxData.current;
-  $('wx-ticker').textContent = `${wxData.place} · ${c.temp}° ${c.text} · Wind ${c.windDir} ${c.wind} km/h · Humidity ${c.humidity}% · ${wxData.days
-    .slice(0, 5)
-    .map((x, k) => `${dayName(x.date, k)} ${x.hi}°/${x.lo}°`)
-    .join(' · ')}`;
-}
-async function startWeather(ch) {
-  $('weather').hidden = false;
-  const load = async () => {
-    try {
-      const { status, body } = await api(`/api/weather/${encodeURIComponent(ch.id)}`);
-      if (status === 200) wxData = body;
-    } catch {}
-    renderWeather();
-  };
-  await load();
-  let ticks = 0;
-  wxTimer = setInterval(() => {
-    if (++ticks % 600 === 0) load(); // every ten minutes
-    else if (ticks % 10 === 0) renderWeather();
-  }, 1000);
-}
-function stopWeather() {
-  clearInterval(wxTimer);
-  wxTimer = null;
-}
+let lastForecastRead = 0;
 
 // ---------- station bug ----------
 function showBug(ch) {
@@ -595,7 +523,17 @@ async function tune(index, { quiet = false } = {}) {
     await startCableGuide(now, seq);
   } else if (now.mode === 'weather') {
     staticOff();
-    await startWeather(ch);
+    await startWeather(ch, {
+      api,
+      serverNow,
+      clock: () => fmtClock(serverNow()),
+      // The announcer reads the forecast, at most every 20 minutes per TV.
+      onForecast: () => {
+        if (Date.now() - lastForecastRead < 20 * 60e3) return;
+        lastForecastRead = Date.now();
+        announce('forecast', seq);
+      },
+    });
     if (cur) playAt(cur, seq, { music: true });
   } else if (cur && cur.kind === 'upnext') {
     video.removeAttribute('src');

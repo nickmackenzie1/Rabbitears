@@ -7,11 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectVideos, searchItems, frameUrl } from './lib/archive.js';
 import { buildPlaylist, locate, airings, seededRandom } from './lib/schedule.js';
-import { aiInfo, aiStats, aiAvailable, curateTapes, AI_VERSION, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
+import { aiInfo, aiStats, aiAvailable, curateTapes, AI_VERSION, writeForecastScript, writeFacts, writeAnnouncerLine, channelFromSentence, suggestChannels } from './lib/ai.js';
 import { voiceAvailable, speak } from './lib/voice.js';
 import crypto from 'node:crypto';
 import { ZONE, localParts, inSeason, expandQuery, hasDailyQuery, offAirWindow, offAirWindows } from './lib/clock.js';
-import { getForecast } from './lib/weather.js';
+import { getForecast, plainScript, radarFrames, cachedTile } from './lib/weather.js';
 import { stationAt } from './lib/station.js';
 import { getAlerts } from './lib/alerts.js';
 import { openDb, importJson } from './lib/db.js';
@@ -621,10 +621,33 @@ setInterval(() => {
   if (Date.now() - (db.ideas.get().generatedAt || 0) > 7 * 86400e3 && playlists.size > 3) refreshIdeas().catch(() => {});
 }, 3600e3);
 
+// ---------- forecast script ----------
+// The plain version straight away; Ollama polishes it in the background, at
+// most once per half hour of forecast data.
+let script = { key: '', text: null, by: null };
+function forecastScript(w) {
+  const key = `${w.place}|${Math.floor(w.updated / (30 * 60e3))}`;
+  if (script.key !== key) {
+    script = { key, text: plainScript(w), by: 'plain' };
+    (async () => {
+      if (!(await aiAvailable())) return;
+      await jobs
+        .run('forecast', 'Ollama writing the local forecast', {}, async (job) => {
+          job.step('Turning the numbers into a forecast');
+          const t = await writeForecastScript(w);
+          if (script.key === key) script = { key, text: t, by: 'ollama' };
+          return `“${t.today}”`;
+        })
+        .catch(() => {});
+    })();
+  }
+  return { ...script.text, by: script.by };
+}
+
 // ---------- announcer ----------
 const lineCache = new Map();
-async function announce(prompt) {
-  let line = lineCache.get(prompt);
+async function announce(prompt, { raw = false } = {}) {
+  let line = raw ? prompt : lineCache.get(prompt);
   const job = line ? null : jobs.make('announcer', `Announcer: ${prompt.slice(0, 60)}`);
   if (!line) {
     job.step('Ollama writing the line');
@@ -1002,7 +1025,38 @@ const server = http.createServer(async (req, res) => {
       const ch = channels.find((x) => x.id === b) || channels.find((x) => x.type === 'weather');
       if (!ch) return send(res, 404, { error: 'no weather channel' });
       try {
-        return send(res, 200, await getForecast({ lat: ch.lat, lon: ch.lon, place: ch.place || 'Local' }, ZONE));
+        const w = await getForecast({ lat: ch.lat, lon: ch.lon, place: ch.place || 'Local' }, ZONE);
+        return send(res, 200, { ...w, script: forecastScript(w) });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    // Radar: the frame list, then tiles through the box's shared cache.
+    if (a === 'radar' && !b) {
+      try {
+        const f = await radarFrames();
+        return send(res, 200, { frames: f.frames.map((x) => ({ time: x.time })), zoom: 7, credit: 'Weather data by RainViewer' });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+    if ((a === 'radar' && b === 'tile') || a === 'maptile') {
+      const nums = parts.slice(a === 'maptile' ? 2 : 3).map((x) => Number(String(x).replace(/\.png$/, '')));
+      const [z, x, y] = nums.slice(-3);
+      if (z !== 7 || !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > 127 || y > 127) return send(res, 400, { error: 'bad tile' });
+      try {
+        let tile;
+        if (a === 'maptile') {
+          tile = await cachedTile(`https://basemaps.cartocdn.com/dark_all/${z}/${x}/${y}@2x.png`, 30 * 86400e3);
+        } else {
+          const f = await radarFrames();
+          const frame = f.frames.find((fr) => String(fr.time) === String(c));
+          if (!frame) return send(res, 404, { error: 'frame gone' });
+          tile = await cachedTile(`${f.host}${frame.path}/512/${z}/${x}/${y}/2/1_1.png`, 3 * 3600e3);
+        }
+        res.writeHead(200, { 'Content-Type': tile.type, 'Cache-Control': 'max-age=600' });
+        return res.end(tile.body);
       } catch (err) {
         return send(res, 502, { error: err.message });
       }
@@ -1099,6 +1153,12 @@ const server = http.createServer(async (req, res) => {
         prompt = `Coming up at ${spokenTime(n.current.endMs)} on ${ch.name}: ${n.current.nextTitle}.${n.current.nextBlurb ? ` ${n.current.nextBlurb}` : ''}`;
       } else if (kind === 'block' && n.block) {
         prompt = `You're watching ${ch.name}. Now: ${n.block}${n.showing ? `, starting with ${n.showing}` : ''}.`;
+      } else if (kind === 'forecast' && ch.type === 'weather') {
+        const w = await getForecast({ lat: ch.lat, lon: ch.lon, place: ch.place || 'Local' }, ZONE).catch(() => null);
+        if (w) {
+          const t = forecastScript(w);
+          return send(res, 200, await announce(`Here's your local forecast for ${w.place}. Today: ${t.today} Tonight: ${t.tonight} Tomorrow: ${t.tomorrow}`, { raw: true }));
+        }
       } else if (kind === 'goodnight') {
         const names = (config.announcer?.names || []).filter(Boolean);
         prompt = `That's all for tonight on ${ch.name}. Goodnight${names.length ? `, ${names.join(' and ')}` : ', kids'}! Sleep tight, and we'll see you in the morning.`;

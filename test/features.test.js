@@ -88,3 +88,32 @@ test('forecast shaping', () => {
   assert.deepEqual(f.days.map((d) => [d.hi, d.lo, d.icon]), [[-1, -7, 'cloud'], [3, -4, 'sun']]);
   assert.equal(iconFor(95), 'storm');
 });
+
+test('moon phase: known full and new moons', async () => {
+  const { moonPhase } = await import('../lib/weather.js');
+  assert.equal(moonPhase(Date.UTC(2000, 0, 6, 18, 14)).name, 'New Moon');
+  assert.equal(moonPhase(Date.UTC(2024, 0, 25, 17, 54)).name, 'Full Moon'); // full moon, 25 Jan 2024
+  assert.ok(moonPhase(Date.UTC(2024, 0, 25, 17, 54)).illumination > 95);
+});
+
+test('richer forecast: hourly from now, pressure trend, almanac, plain script', async () => {
+  const { shapeForecast, plainScript } = await import('../lib/weather.js');
+  const hours = Array.from({ length: 17 }, (_, i) => `2026-12-08T${String(16 + i).padStart(2, '0')}:00`.replace(/T(2[4-9]|3\d)/, (m, h) => `T0${h - 24}`));
+  const raw = {
+    current: { time: '2026-12-08T19:20', temperature_2m: -4.3, apparent_temperature: -11.2, relative_humidity_2m: 86, dew_point_2m: -6.1, weather_code: 73, wind_speed_10m: 24, wind_direction_10m: 290, wind_gusts_10m: 48, pressure_msl: 1008.4, visibility: 2400, uv_index: 0, is_day: 0 },
+    hourly: { time: hours, temperature_2m: hours.map((_, i) => -i), precipitation_probability: hours.map(() => 80), precipitation: hours.map(() => 0.5), snowfall: hours.map(() => 1), weather_code: hours.map(() => 73), is_day: hours.map(() => 0), pressure_msl: hours.map((_, i) => 1012 - i) },
+    daily: { time: ['2026-12-08', '2026-12-09'], weather_code: [73, 71], temperature_2m_max: [-2, -5], temperature_2m_min: [-9, -12], precipitation_probability_max: [90, 60], precipitation_sum: [6, 2], snowfall_sum: [12, 3], wind_speed_10m_max: [35, 30], wind_gusts_10m_max: [60, 55], uv_index_max: [1, 1], sunrise: ['2026-12-08T07:31', '2026-12-09T07:32'], sunset: ['2026-12-08T16:28', '2026-12-09T16:28'], daylight_duration: [32460, 32400] },
+  };
+  const w = shapeForecast(raw, 'Amherstview', Date.UTC(2026, 11, 9, 0, 20));
+  assert.equal(w.hourly[0].time, '2026-12-08T19:00');
+  assert.equal(w.hourly.length, 13);
+  assert.equal(w.current.trend, 'falling');
+  assert.equal(w.current.visibility, 2.4);
+  assert.equal(w.almanac.sunrise, '07:31');
+  assert.equal(w.almanac.daylight, '9 h 01 min');
+  assert.equal(w.almanac.daylightChange, -1);
+  const s = plainScript(w);
+  assert.match(s.today, /^Snow\. Amount 12 to 14 cm\. Wind west 24 km\/h gusting to 48\. High minus 2\./);
+  assert.match(s.tonight, /Low minus 9\./);
+  assert.match(s.tomorrow, /High minus 5\./);
+});

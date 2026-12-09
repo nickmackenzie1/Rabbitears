@@ -267,6 +267,27 @@
       }
     },
     {
+      "id": "comedy-central",
+      "num": 10,
+      "call": "COMDY",
+      "name": "Comedy Central",
+      "since": 4,
+      "blurb": "Stand-up, sketch and late-night cartoons from Comedy Central and The Comedy Network, ads and all.",
+      "query": "(\"comedy central\" OR \"comedy network\") AND (commercials OR bumpers OR broadcast OR \"off air\" OR vhs OR recording)",
+      "minMinutes": 10,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1991 TO 2008]",
+        "seconds": 90,
+        "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "square",
+        "color": "#E8B400"
+      }
+    },
+    {
       "id": "news-90s",
       "num": 11,
       "call": "NEWS",
@@ -439,5 +460,5 @@
       "blurb": "Everything you've taped, on a loop."
     }
   ],
-  "lineupVersion": 3
+  "lineupVersion": 4
 }

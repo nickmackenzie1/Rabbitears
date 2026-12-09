@@ -76,9 +76,10 @@ to the TV's menu.
 | 07 | MuchMusic | |
 | 08 | Teletoon | Canada's cartoon channel from 1997: shows, bumpers and ads; Kids profile, signs off at bedtime |
 | 09 | SNICK & TGIF | |
+| 10 | Comedy Central | with The Comedy Network; shows start on the half hour |
 | 11 | News '90s | |
 | 12 | Movie Night | Superchannel, First Choice, The Movie Network, *Dinner and a Movie*; movies start on the hour or half hour with an "Up next" card |
-| 14 | Local Forecast | Amherstview conditions and 5-day forecast (Open-Meteo), music from the Archive |
+| 14 | Local Forecast | Amherstview weather (Open-Meteo): live sky, current conditions, next 12 hours, radar loop (RainViewer), local forecast written by Ollama and read by the announcer, 7-day, almanac with moon phase, and a warning screen; music from the Archive |
 | 15 | Sunday Night Animation | Simpsons, King of the Hill, Futurama, Family Guy era with the ads; shows start on the half hour |
 | 16 | Northern Exposure | the CBS run, 1990–95, episodes on the hour |
 | 17 | Bob’s Burgers | episodes start on the half hour |
@@ -211,6 +212,21 @@ downloads it once:
 ```json
 "logo": "https://…/your-logo.png"
 ```
+
+## The weather channel
+
+Seven screens in rotation, the same moment on every TV: a warning screen when
+Environment Canada has one, current conditions (feels-like, wind and gusts,
+humidity, dew point, pressure trend, visibility, UV), the next 12 hours as a
+chart that draws itself, a two-hour radar loop centred on home, the local
+forecast in Environment Canada style (Ollama writes it from the numbers; a
+plain version is used until it does), the 7-day, and an almanac with sunrise,
+sunset, daylight and the moon. The sky behind matches outside, with rain or
+snow falling when it is. The announcer reads the forecast now and then.
+
+Radar is RainViewer's free personal-use feed (zoom 7, their Universal Blue
+colours, past two hours). The box fetches each frame once and shares it with
+every TV to stay inside their limits.
 
 ## Weather alerts
 

@@ -262,7 +262,7 @@ function render(s) {
         : c.ready ? '<span class="dot ok"></span>On the air'
         : '<span class="dot bad"></span>No tapes';
       const canGather = !['cableguide', 'ondemand', 'tapes'].includes(c.type);
-      return `<tr><td class="n">${esc(c.num)}</td><td><img src="${esc(c.icon)}" alt=""></td><td><a href="#" data-tapes="${esc(c.id)}">${esc(c.name)}</a></td>
+      return `<tr><td class="n">${esc(c.num)}</td><td><img src="${esc(c.icon)}" alt=""></td><td><a href="#" role="button" data-tapes="${esc(c.id)}">${esc(c.name)}</a></td>
         <td><span class="state">${state}</span></td><td class="num">${c.type === 'weather' || c.type === 'cableguide' || c.type === 'ondemand' ? '' : c.tapes}</td>
         <td class="num hide-sm">${c.inLibrary || ''}</td><td class="hide-sm" style="color:var(--faint)">${canGather && c.type !== 'station' ? ago(c.builtAt) : ''}</td>
         <td>${canGather ? `<button data-refresh="${esc(c.id)}" ${job ? 'disabled' : ''}>GATHER</button>` : ''}</td></tr>`;

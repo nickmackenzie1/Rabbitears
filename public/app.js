@@ -1001,8 +1001,8 @@ function renderVod() {
   const cat = vod.cats[vod.ci];
   $('vod-title').textContent = cat ? cat.name : 'Nothing here yet';
   $('vod-cats').innerHTML = vod.cats
-    .map((c, i) => `<div class="vod-cat${i === vod.ci ? ' sel' : ''}${vod.focus === 'cats' && i === vod.ci ? ' focus' : ''}">
-      ${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<span class="vod-dot"></span>'}<span class="n">${esc(c.name)}</span>${c.count ? `<span class="c mono">${c.count}</span>` : ''}</div>`)
+    .map((c, i) => `<button type="button" class="vod-cat${i === vod.ci ? ' sel' : ''}${vod.focus === 'cats' && i === vod.ci ? ' focus' : ''}">
+      ${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<span class="vod-dot"></span>'}<span class="n">${esc(c.name)}</span>${c.count ? `<span class="c mono">${c.count}</span>` : ''}</button>`)
     .join('') || '<div class="dim" style="padding:12px">The box hasn’t found any tapes yet.</div>';
   $('vod-items').innerHTML = vod.items.length
     ? vod.items
@@ -1010,12 +1010,12 @@ function renderVod() {
           const meta = [it.year && !String(it.title).includes(String(it.year)) ? it.year : '', it.duration ? `${Math.round(it.duration / 60)} min` : '', it.channel && !cat?.icon ? it.channel.name : '']
             .filter(Boolean).join(' · ');
           const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
-          return `<div class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
+          return `<button type="button" class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
             ${it.poster || it.still || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.still || it.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
             <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
             ${it.episode ? `<div class="ep">${esc(it.episode)}</div>` : ''}
             ${i === vod.ii && (it.blurb || it.about || it.episodeAbout || it.show?.about) ? `<div class="b">${esc(it.blurb || '')}${(it.episodeAbout || it.about) ? `<span class="about">${esc((it.episodeAbout || it.about).slice(0, 320))}</span>` : ''}${it.show?.about && !it.episodeAbout ? `<span class="about">About ${esc(it.show.name)}: ${esc(it.show.about.slice(0, 260))}…</span>` : ''}</div>` : ''}
-            ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</div>`;
+            ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</button>`;
         })
         .join('')
     : `<div class="dim" style="padding:18px 0">${cat ? 'Loading…' : ''}</div>`;

@@ -490,3 +490,11 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 .vod-item, .vod-cat { flex: none; }
 .tv:has(#crawl:not([hidden])) .vod { padding-top: calc(44px + 56px); }
 @media (pointer: coarse) and (max-width: 950px) { .tv:has(#crawl:not([hidden])) .vod { padding-top: calc(14px + 34px + env(safe-area-inset-top)); } }
+
+/* On Demand rows are buttons (iPhones ignore taps on plain rows) */
+button.vod-cat, button.vod-item { font: inherit; color: inherit; text-align: left; border: 0; background: none; width: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.vod-cat.sel { background: var(--panel); }
+button.vod-cat.focus { background: var(--accent); color: var(--ground); }
+button.vod-item.focus { background: var(--panel); }
+@media (pointer: coarse) and (max-width: 950px) { button.vod-cat { width: auto; } }
+.row, .slot, .cg-row { cursor: pointer; }

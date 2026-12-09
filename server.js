@@ -19,6 +19,8 @@ import { createJobs } from './lib/jobs.js';
 import { archiveStats } from './lib/archive.js';
 import { iconSvg } from './lib/icons.js';
 import { lookup as tmdbLookup, networkLogoUrl } from './lib/tmdb.js';
+import { findShow, findEpisode, wikiAbout, onThisDay, tvStats } from './lib/tvinfo.js';
+import { parseEpisode, showName } from './lib/episodes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8790);
@@ -350,6 +352,7 @@ function publicChannel(ch) {
     tapes: pl ? (pl.station ? pl.blocks : [pl]).reduce((n, x) => n + x.entries.filter((e) => e.kind === 'tape').length, 0) : 0,
     bedtime: onBedtime(ch),
     hours: ch.hours || null,
+    daily: hasDailyQuery(ch.query),
     custom: !!ch.custom,
     icon: `/api/icons/${encodeURIComponent(ch.id)}.svg?v=${iconVersion}`,
     bug: ch.bug !== false,
@@ -439,6 +442,7 @@ function nowOn(ch, now = Date.now(), profile = '') {
       current: cur,
       showing: e.kind === 'upnext' ? cur.nextTitle : e.kind === 'tape' ? e.title : x.name || e.title,
       showingBlurb: e.kind === 'upnext' ? cur.nextBlurb : e.blurb || '',
+      episode: e.kind === 'tape' ? episodeLabel(db.episodes.get(e.url)) : null,
       next,
     };
   }
@@ -479,6 +483,7 @@ function nowOn(ch, now = Date.now(), profile = '') {
     current: { ...slim(cur), url: at.entry.url, offset: at.offset, frame: at.entry.url ? frameUrl(at.entry, at.offset) : null },
     showing: at.entry.kind === 'upnext' ? at.entry.nextTitle : currentTape ? currentTape.title : at.entry.title,
     showingBlurb: at.entry.kind === 'upnext' ? at.entry.nextBlurb : (currentTape || at.entry).blurb || '',
+    episode: currentTape && at.entry.kind !== 'upnext' ? episodeLabel(db.episodes.get(currentTape.url)) : null,
     next: upcoming.slice(1).filter((e) => e.kind === 'tape').slice(0, 3).map(slim),
   };
 }
@@ -712,6 +717,7 @@ async function saveSettings(cfg) {
   for (const ch of channels) ensure(ch);
   loadSignoffs();
   enrichLibrary();
+  enrichEpisodes();
 }
 
 // ---------- behind the scenes ----------
@@ -737,6 +743,7 @@ function statusSnapshot() {
         lastError: aiStats.lastError,
       },
       voice: voiceAvailable(),
+      tvinfo: { tvmaze: tvStats.tvmaze, wikipedia: tvStats.wikipedia, errors: tvStats.errors },
     },
     running,
     recent: jobs.recent(40),
@@ -761,6 +768,16 @@ function vodItem(i) {
     ...(() => {
       const e = db.enrich.get(i.url);
       return e?.tmdbId ? { poster: e.poster, about: e.overview, tmdb: { name: e.name, year: e.year } } : {};
+    })(),
+    ...(() => {
+      const e = db.episodes.get(i.url);
+      if (!e?.show) return {};
+      return {
+        episode: episodeLabel(e),
+        episodeAbout: e.episode?.summary || '',
+        show: { name: e.show.name, network: e.show.network, about: e.about?.extract || e.show.summary || '', wiki: e.about?.url || null },
+        ...(e.episode?.image || e.show.image ? { still: e.episode?.image || e.show.image } : {}),
+      };
     })(),
     year: i.year || null,
     duration: i.duration || 0,
@@ -818,6 +835,10 @@ async function refreshExtras({ ai = true, tmdb = true, logos = true } = {}) {
         db.enrich.clear();
         await enrichLibrary();
       }
+      if (tmdb) {
+        db.episodes.clear();
+        await enrichEpisodes();
+      }
     } finally {
       refreshing = false;
     }
@@ -856,6 +877,51 @@ async function enrichLibrary() {
   if (db.enrich.missing(1).length) setTimeout(enrichLibrary, 5000); // more to do
 }
 setInterval(enrichLibrary, 6 * 3600e3);
+
+// ---------- TVmaze + Wikipedia ----------
+const NOT_SERIES = new Set(['movie', 'commercials', 'music', 'news', 'special']);
+const fmtDay = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+// "S2 E14 · “The Gift” · Dec 9, 1994 · CBS"
+function episodeLabel(e) {
+  if (!e?.episode && !e?.show) return null;
+  const ep = e.episode;
+  return [ep ? `S${ep.season} E${ep.number}` : null, ep?.name ? `“${ep.name}”` : null, ep?.airdate ? fmtDay(ep.airdate) : null, e.show?.network].filter(Boolean).join(' · ') || null;
+}
+let episoding = false;
+async function enrichEpisodes() {
+  if (episoding) return;
+  const skip = new Set(channels.filter((c) => (c.minMinutes ?? 0) >= 60 || /subject:\(commercials\)/.test(c.query || '') && !c.breaks).map((c) => c.id));
+  const todo = db.episodes.missing(300).filter((t) => !skip.has(t.channel_id));
+  for (const t of db.episodes.missing(300)) if (skip.has(t.channel_id)) db.episodes.set(t.url, {}); // movies and ads: nothing to look up
+  if (!todo.length) return;
+  episoding = true;
+  try {
+    await jobs.run('tvinfo', 'TVmaze + Wikipedia: episodes and shows', {}, async (job) => {
+      let shows = 0, eps = 0;
+      for (const [i, t] of todo.entries()) {
+        job.step('Matching episodes on TVmaze', i, todo.length);
+        if (NOT_SERIES.has(t.meta?.kind)) { db.episodes.set(t.url, {}); continue; }
+        try {
+          const show = await findShow(db, showName(t.title, t.meta));
+          if (!show) { db.episodes.set(t.url, {}); continue; }
+          shows++;
+          const hints = { ...parseEpisode(`${t.title} ${t.description}`), ...(t.meta || {}) };
+          const episode = await findEpisode(db, show, hints);
+          if (episode) eps++;
+          const about = await wikiAbout(db, `${show.name} television series`).catch(() => null);
+          db.episodes.set(t.url, { show, episode, about });
+        } catch (err) {
+          job.step(`Paused: ${err.message}`);
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
+      return `${shows} of ${todo.length} matched to a show, ${eps} to an exact episode`;
+    });
+  } catch {}
+  episoding = false;
+  if (db.episodes.missing(1).length) setTimeout(enrichEpisodes, 5000);
+}
+setInterval(enrichEpisodes, 6 * 3600e3);
 
 // ---------- your own logos ----------
 // A channel's "logo" can be an image URL you've picked; it's downloaded once
@@ -1351,6 +1417,16 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // TV history from Wikipedia for today (channel 02 pops these up).
+    if (a === 'onthisday') {
+      const p = localParts(Date.now());
+      try {
+        return send(res, 200, { date: p.date, events: await onThisDay(db, p.month, p.day) });
+      } catch (err) {
+        return send(res, 200, { date: p.date, events: [], error: err.message });
+      }
+    }
+
     // Almanac: tapes recorded on this day in past years.
     if (a === 'thisday') {
       const ch = channels.find((x) => hasDailyQuery(x.query));
@@ -1432,5 +1508,6 @@ server.listen(PORT, () => {
     await loadSignoffs();
     jobs.trim();
     enrichLibrary();
+    enrichEpisodes();
   })();
 });

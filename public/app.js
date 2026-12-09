@@ -219,7 +219,7 @@ function renderInfo() {
     cur.kind === 'break' ? 'Commercial break'
     : cur.kind === 'upnext' ? `Starts at ${fmtClock(cur.endMs)}`
     : cur.kind === 'signoff' ? 'Good night'
-    : n.showingBlurb || `From the Internet Archive · ${cur.itemId}`;
+    : [n.episode, n.showingBlurb].filter(Boolean).join(' · ') || `From the Internet Archive · ${cur.itemId}`;
   const next = n.next?.[0];
   set(
     n.showing,
@@ -253,6 +253,7 @@ function hideLayers() {
   tvEl.classList.remove('cg');
   clearTimeout(timers.end);
   clearBubbles();
+  clearOtd();
   $('bug').hidden = true;
   stopWeather();
   toneOff();
@@ -280,6 +281,35 @@ function showBug(ch) {
   if (!state.bugs || !ch?.icon || ch.bug === false) return (bug.hidden = true);
   bug.src = ch.icon;
   bug.hidden = false;
+}
+
+// ---------- on this day (channel 02) ----------
+let otdCache = { date: '', events: [] };
+let otdTimers = [];
+function clearOtd() {
+  otdTimers.forEach(clearTimeout);
+  otdTimers = [];
+  $('otd').hidden = true;
+}
+async function scheduleOnThisDay(ch, seq) {
+  if (!ch?.daily) return;
+  const today = new Date().toDateString();
+  if (otdCache.date !== today) {
+    const { body } = await api('/api/onthisday').catch(() => ({ body: {} }));
+    otdCache = { date: today, events: body.events || [] };
+  }
+  if (seq !== state.tuneSeq || !otdCache.events.length) return;
+  // Every three minutes, the same fact on every TV.
+  const show = () => {
+    if (seq !== state.tuneSeq) return;
+    const ev = otdCache.events[Math.floor(serverNow() / 180e3) % otdCache.events.length];
+    $('otd-year').textContent = ev.year;
+    $('otd-text').textContent = ev.text;
+    $('otd').hidden = false;
+    otdTimers.push(setTimeout(() => ($('otd').hidden = true), 14000));
+    otdTimers.push(setTimeout(show, 180e3 - (serverNow() % 180e3) + 500));
+  };
+  otdTimers.push(setTimeout(show, 15000));
 }
 
 // ---------- pop-up facts ----------
@@ -547,6 +577,7 @@ async function tune(index, { quiet = false } = {}) {
   } else if (cur) {
     playAt(cur, seq);
     scheduleFacts(cur, seq);
+    scheduleOnThisDay(ch, seq);
     showBug(ch);
     // Station block changes get an announcement, once per block.
     if (now.block) {
@@ -980,9 +1011,10 @@ function renderVod() {
             .filter(Boolean).join(' · ');
           const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
           return `<div class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
-            ${it.poster || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+            ${it.poster || it.still || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.still || it.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
             <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
-            ${i === vod.ii && (it.blurb || it.about) ? `<div class="b">${esc(it.blurb || '')}${it.about ? `<span class="about">${esc(it.about)}</span>` : ''}</div>` : ''}
+            ${it.episode ? `<div class="ep">${esc(it.episode)}</div>` : ''}
+            ${i === vod.ii && (it.blurb || it.about || it.episodeAbout || it.show?.about) ? `<div class="b">${esc(it.blurb || '')}${(it.episodeAbout || it.about) ? `<span class="about">${esc((it.episodeAbout || it.about).slice(0, 320))}</span>` : ''}${it.show?.about && !it.episodeAbout ? `<span class="about">About ${esc(it.show.name)}: ${esc(it.show.about.slice(0, 260))}…</span>` : ''}</div>` : ''}
             ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</div>`;
         })
         .join('')

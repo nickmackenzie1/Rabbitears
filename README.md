@@ -147,6 +147,20 @@ the gaps. Shows are cut off when the next block starts, like real TV.
 ] }
 ```
 
+## TVmaze and Wikipedia
+
+For tapes of TV series, the box works out the show and, where it can, the
+episode (Ollama notes the show, season, episode and air date when the upload
+says them; episode markers like S03E12, 3x12 and air dates in the title are
+read too). TVmaze then supplies the real episode title, air date, network and
+summary, and Wikipedia a short "about the show". They appear in the info bar,
+On Demand and Behind the Scenes. Shows only match on a close name, so a
+cartoon block isn't mistaken for some other series. Movies and ad channels
+are skipped. Both services are free with no key; answers are cached.
+
+On **This Day in TV** (channel 02), a television moment from Wikipedia's "on
+this day" pops up every three minutes, the same one on every TV.
+
 ## Likes, nopes and Tonight's picks
 
 ▲ LIKE and ▼ NOPE rate whatever's on. A nope'd tape is dropped from every

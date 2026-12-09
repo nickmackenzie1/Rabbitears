@@ -479,3 +479,14 @@ button.big { height: 56px; padding: 0 40px; font-size: 18px; }
 }
 .tv:has(#crawl:not([hidden])) .wx-head { padding-top: calc(3.5vh + 56px); }
 @media (pointer: coarse) and (max-width: 950px) { .tv:has(#crawl:not([hidden])) .wx-head { padding-top: calc(14px + 34px + env(safe-area-inset-top)); } }
+
+/* ---------- episode details + on this day ---------- */
+.vod-item .ep { font-size: 15px; color: var(--accent); }
+.otd { position: absolute; left: 4.4vw; bottom: 12vh; max-width: min(720px, 80vw); background: rgba(8,8,8,.9); border-left: 4px solid var(--accent); padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; animation: rise .5s ease-out both; z-index: 5; }
+.otd-tag { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--accent); }
+.otd-text { font-size: clamp(17px, 1.6vw, 24px); line-height: 1.35; }
+.tv.guide-open .otd { display: none; }
+@media (pointer: coarse) and (max-width: 950px) { .otd { left: 12px; right: 12px; bottom: 90px; max-width: none; } .otd-text { font-size: 16px; } }
+.vod-item, .vod-cat { flex: none; }
+.tv:has(#crawl:not([hidden])) .vod { padding-top: calc(44px + 56px); }
+@media (pointer: coarse) and (max-width: 950px) { .tv:has(#crawl:not([hidden])) .vod { padding-top: calc(14px + 34px + env(safe-area-inset-top)); } }

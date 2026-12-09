@@ -75,6 +75,7 @@
     },
     {
       "id": "rugrats",
+      "logoShow": "Rugrats",
       "num": 4,
       "call": "RUGS",
       "name": "Rugrats",
@@ -100,6 +101,8 @@
     },
     {
       "id": "ytv",
+      "network": "YTV",
+      "networkShows": ["ReBoot", "Are You Afraid of the Dark?", "The Adventures of Dudley the Dragon"],
       "num": 5,
       "call": "YTV",
       "name": "YTV",
@@ -221,6 +224,8 @@
     },
     {
       "id": "much",
+      "network": "MuchMusic",
+      "networkShows": ["Electric Circus", "MuchMusic Video Awards"],
       "num": 7,
       "call": "MUCH",
       "name": "MuchMusic",
@@ -230,6 +235,8 @@
     },
     {
       "id": "teletoon",
+      "network": "Teletoon",
+      "networkShows": ["6teen", "Total Drama Island", "Undergrads"],
       "num": 8,
       "call": "TELE",
       "name": "Teletoon",
@@ -254,6 +261,8 @@
     },
     {
       "id": "snick-tgif",
+      "network": "Nickelodeon",
+      "networkShows": ["All That", "Kenan & Kel", "The Adventures of Pete & Pete"],
       "num": 9,
       "call": "SNICK",
       "name": "SNICK & TGIF",
@@ -268,6 +277,8 @@
     },
     {
       "id": "comedy-central",
+      "network": "Comedy Central",
+      "networkShows": ["South Park", "The Daily Show", "Dr. Katz, Professional Therapist"],
       "num": 10,
       "call": "COMDY",
       "name": "Comedy Central",
@@ -342,6 +353,7 @@
     },
     {
       "id": "northern-exposure",
+      "logoShow": "Northern Exposure",
       "num": 16,
       "call": "NEXP",
       "name": "Northern Exposure",
@@ -363,6 +375,7 @@
     },
     {
       "id": "bobs-burgers",
+      "logoShow": "Bob's Burgers",
       "num": 17,
       "call": "BOBS",
       "name": "Bob’s Burgers",

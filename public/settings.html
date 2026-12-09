@@ -81,8 +81,14 @@ button.danger{border-color:var(--bad);color:var(--bad)}
 
   <section>
     <h2>TMDB</h2>
-    <p class="hint">Free key from themoviedb.org (Settings → API). Adds posters and plot summaries in On Demand, and network logos for channels with a TMDB network number.</p>
+    <p class="hint">Free key from themoviedb.org (Settings → API). Adds posters and plot summaries in On Demand, show title logos (Rugrats, Bob’s Burgers, Northern Exposure) and network logos.</p>
     <label class="f">API key or read access token <input id="tmdb" type="password" autocomplete="off"></label>
+  </section>
+
+  <section>
+    <h2>Station logos</h2>
+    <p class="hint">Point the box at an Internet Archive item full of channel logos and it matches the files to your channels by name (a file called “CA - YTV.png” goes on YTV). Paste the item’s address or its id. A logo address on a channel, or your own file in data/logos, always wins.</p>
+    <label class="f">Logo pack on the Internet Archive <input id="logo-pack" type="text" placeholder="archive.org/details/…" autocomplete="off"></label>
   </section>
 
   <section>
@@ -240,6 +246,7 @@ function renderAll() {
   if (kids) checks('kids-channels', kids.channels || [], (ids) => (kids.channels = ids), (c) => c.type !== 'ondemand');
   else $('kids-channels').innerHTML = '<p class="note">No Kids profile in the settings.</p>';
   $('tmdb').value = cfg.tmdb?.apiKey || '';
+  $('logo-pack').value = cfg.logoPack || '';
   $('alerts-on').checked = cfg.alerts?.enabled !== false;
   $('alerts-every').value = cfg.alerts?.everyMinutes ?? 15;
   $('alerts-feed').value = cfg.alerts?.feed || '';
@@ -274,6 +281,10 @@ for (const [id, k] of [['bed-start', 'start'], ['bed-end', 'end']]) {
     touch();
   });
 }
+$('logo-pack').addEventListener('input', (e) => {
+  cfg.logoPack = e.target.value.trim();
+  touch();
+});
 $('tmdb').addEventListener('input', (e) => {
   (cfg.tmdb ||= {}).apiKey = e.target.value.trim();
   touch();

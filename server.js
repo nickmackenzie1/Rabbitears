@@ -18,7 +18,8 @@ import { openDb, importJson } from './lib/db.js';
 import { createJobs } from './lib/jobs.js';
 import { archiveStats } from './lib/archive.js';
 import { iconSvg } from './lib/icons.js';
-import { lookup as tmdbLookup, networkLogoUrl } from './lib/tmdb.js';
+import { packLogoUrl } from './lib/logopack.js';
+import { lookup as tmdbLookup, networkLogoUrl, showLogoUrl, networkIdFromShows, companyLogoUrl } from './lib/tmdb.js';
 import { findShow, findEpisode, wikiAbout, onThisDay, tvStats } from './lib/tvinfo.js';
 import { parseEpisode, showName } from './lib/episodes.js';
 
@@ -718,6 +719,7 @@ async function saveSettings(cfg) {
   loadSignoffs();
   enrichLibrary();
   enrichEpisodes();
+  findLogos();
 }
 
 // ---------- behind the scenes ----------
@@ -835,13 +837,13 @@ async function refreshExtras({ ai = true, tmdb = true, logos = true } = {}) {
       if (logos) {
         const dir = path.join(DATA, 'logos');
         for (const ch of channels) {
-          if (!ch.tmdbNetwork) continue;
+          db.kv.set(`logo.${ch.id}`, null);
+          if (!existsSync(path.join(dir, `${ch.id}.source`))) continue; // your own file stays
           for (const e of ['svg', 'png', 'webp', 'jpg', 'source']) await fs.rm(path.join(dir, `${ch.id}.${e}`), { force: true });
-          const raw = (config.channels || []).find((c) => c.id === ch.id);
-          if (!raw?.logo) delete ch.logo; // forget the address we looked up, so it's looked up again
         }
         logoTried.clear();
         iconVersion = Date.now();
+        findLogos({ force: true });
       }
       if (ai && (await aiAvailable())) {
         db.cache.forgetReviews();
@@ -945,14 +947,14 @@ setInterval(enrichEpisodes, 6 * 3600e3);
 // A channel's "logo" can be an image URL you've picked; it's downloaded once
 // into data/logos/<id>.<ext> (change the URL or delete the file to refetch).
 const logoTried = new Map();
-async function fetchLogo(ch) {
+async function fetchLogo(ch, url = ch.logo) {
   const dir = path.join(DATA, 'logos');
   const stamp = path.join(dir, `${ch.id}.source`);
   const have = await fs.readFile(stamp, 'utf8').catch(() => '');
-  if (have === ch.logo) return;
-  if (Date.now() - (logoTried.get(ch.logo) || 0) < 10 * 60e3) return; // don't hammer a bad URL
-  logoTried.set(ch.logo, Date.now());
-  const res = await fetch(ch.logo, { headers: { 'User-Agent': 'RabbitEars (self-hosted)' } });
+  if (have === url) return;
+  if (Date.now() - (logoTried.get(`${ch.id} ${url}`) || 0) < 10 * 60e3) return; // don't hammer a bad URL
+  logoTried.set(`${ch.id} ${url}`, Date.now());
+  const res = await fetch(url, { headers: { 'User-Agent': 'RabbitEars (self-hosted)' } });
   const type = (res.headers.get('content-type') || '').split(';')[0];
   const ext = { 'image/svg+xml': 'svg', 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg' }[type];
   if (!res.ok || !ext) throw new Error(`${res.status} ${type || 'unknown type'}`);
@@ -961,8 +963,100 @@ async function fetchLogo(ch) {
   await fs.mkdir(dir, { recursive: true });
   for (const e of ['svg', 'png', 'webp', 'jpg']) await fs.rm(path.join(dir, `${ch.id}.${e}`), { force: true });
   await fs.writeFile(path.join(dir, `${ch.id}.${ext}`), body);
-  await fs.writeFile(stamp, ch.logo);
-  console.log(`[logo] ${ch.id}: saved from ${ch.logo}`);
+  await fs.writeFile(stamp, url);
+  iconVersion = Date.now();
+  console.log(`[logo] ${ch.id}: saved from ${url}`);
+}
+
+// ---------- logos from TMDB ----------
+// Each default channel carries a hint: its show's title logo (logoShow), or the
+// network it stands for plus shows that aired there (TMDB can't search networks
+// by name). Your own logo URL or a file in data/logos always wins.
+let defaultHints = null;
+async function logoHints(ch) {
+  if (!defaultHints) {
+    try {
+      const ex = JSON.parse(await fs.readFile(path.join(here, 'channels.example.json'), 'utf8'));
+      defaultHints = new Map((ex.channels || []).map((c) => [c.id, c]));
+    } catch {
+      defaultHints = new Map();
+    }
+  }
+  const d = defaultHints.get(ch.id) || {};
+  return { logoShow: ch.logoShow ?? d.logoShow, network: ch.network ?? d.network, networkShows: ch.networkShows ?? d.networkShows, tmdbNetwork: ch.tmdbNetwork ?? d.tmdbNetwork };
+}
+const hasHints = (h) => !!(h.logoShow || h.network || h.tmdbNetwork);
+// The logo pack: an Archive item id, or its address pasted whole.
+const logoPack = () => String(config.logoPack || '').trim().replace(/^https?:\/\/archive\.org\/(details|download|metadata)\//, '').split(/[/?#]/)[0];
+const BUILT_IN = new Set(['ondemand', 'cableguide', 'weather', 'tapes']);
+const wantsLogo = (ch, h) => !BUILT_IN.has(ch.type) && (hasHints(h) || !!logoPack());
+const canLookUp = () => !!(tmdbKey() || logoPack());
+const ownLogoFile = (ch) =>
+  !existsSync(path.join(DATA, 'logos', `${ch.id}.source`)) && ['svg', 'png', 'webp', 'jpg'].some((e) => existsSync(path.join(DATA, 'logos', `${ch.id}.${e}`)));
+
+// One channel: ask TMDB once and remember the answer. A miss is tried again after a week.
+async function findLogo(ch, key = tmdbKey()) {
+  const h = await logoHints(ch);
+  const pack = logoPack();
+  if (!wantsLogo(ch, h) || !(key || pack)) return null;
+  const sig = JSON.stringify({ ...h, pack, tmdb: !!key });
+  const memo = db.kv.get(`logo.${ch.id}`);
+  if (memo && memo.sig === sig && (memo.url || Date.now() - memo.at < 7 * 864e5)) return memo;
+  let url = null;
+  let via = null;
+  // Your logo pack first (shows get their own title logo from TMDB instead).
+  if (pack && !h.logoShow) {
+    const hit = await packLogoUrl(pack, [h.network, ch.name]);
+    if (hit) [url, via] = [hit.url, `in your logo pack: ${hit.file}`];
+  }
+  if (!key) {
+    const out = { sig, url, via: url ? via : null, at: Date.now() };
+    db.kv.set(`logo.${ch.id}`, out);
+    return out;
+  }
+  if (!url && h.tmdbNetwork) [url, via] = [await networkLogoUrl(h.tmdbNetwork, key), `network ${h.tmdbNetwork}`];
+  if (!url && h.logoShow) [url, via] = [await showLogoUrl(h.logoShow, key), `the ${h.logoShow} title logo`];
+  if (!url && h.network) {
+    const id = await networkIdFromShows(h.network, h.networkShows, key);
+    if (id) [url, via] = [await networkLogoUrl(id, key), `network ${h.network} (#${id})`];
+    if (!url) [url, via] = [await companyLogoUrl(h.network, key), `company ${h.network}`];
+  }
+  const out = { sig, url, via: url ? via : null, at: Date.now() };
+  db.kv.set(`logo.${ch.id}`, out);
+  return out;
+}
+
+let logoRun = null;
+function findLogos({ force = false } = {}) {
+  if (logoRun) return logoRun;
+  if (!canLookUp()) return Promise.resolve(null);
+  logoRun = (async () => {
+    const list = [];
+    for (const ch of channels) if (!ch.logo && !ownLogoFile(ch) && wantsLogo(ch, await logoHints(ch))) list.push(ch);
+    if (!list.length) return null;
+    return jobs.run('logos', 'Finding channel logos', {}, async (job) => {
+      let found = 0;
+      for (const [i, ch] of list.entries()) {
+        job.step(`${ch.num} ${ch.name}`, i, list.length);
+        if (force) db.kv.set(`logo.${ch.id}`, null);
+        try {
+          const r = await findLogo(ch);
+          if (r?.url) {
+            await fetchLogo(ch, r.url);
+            found++;
+            console.log(`[logo] ${ch.id}: found ${r.via}`);
+          } else if (r) console.log(`[logo] ${ch.id}: no match, keeping the drawn one`);
+        } catch (err) {
+          console.warn(`[logo] ${ch.id}: ${err.message}`);
+        }
+      }
+      iconVersion = Date.now();
+      return `Found ${found} of ${list.length} logos`;
+    });
+  })()
+    .catch(() => null)
+    .finally(() => (logoRun = null));
+  return logoRun;
 }
 
 // ---------- my tapes ----------
@@ -1318,11 +1412,10 @@ const server = http.createServer(async (req, res) => {
       const id = b.replace(/\.svg$/, '');
       const ch = channels.find((x) => x.id === id);
       if (!ch) return send(res, 404, { error: 'no such channel' });
-      if (!ch.logo && ch.tmdbNetwork && tmdbKey()) {
-        try {
-          const u = await networkLogoUrl(ch.tmdbNetwork, tmdbKey());
-          if (u) ch.logo = u;
-        } catch {}
+      if (!ch.logo && canLookUp() && !ownLogoFile(ch)) {
+        const memo = db.kv.get(`logo.${ch.id}`);
+        if (memo?.url) await fetchLogo(ch, memo.url).catch((err) => console.warn(`[logo] ${ch.id}: ${err.message}`));
+        else if (!memo && wantsLogo(ch, await logoHints(ch))) findLogos(); // looks in the background; the drawn one shows meanwhile
       }
       if (ch.logo && /^https?:\/\//.test(ch.logo)) await fetchLogo(ch).catch((err) => console.warn(`[logo] ${ch.id}: ${err.message}`));
       for (const ext of ['svg', 'png', 'webp', 'jpg']) {
@@ -1523,6 +1616,7 @@ const server = http.createServer(async (req, res) => {
 await loadChannels();
 server.listen(PORT, () => {
   console.log(`[rabbitears] on air at http://localhost:${PORT} with ${channels.length} channels`);
+  findLogos();
   // Warm channels in the background, one after another, to go easy on the Archive.
   (async () => {
     const rank = (c) => (c.type === 'station' ? 2 : channelVisible(c, '') ? 0 : 1);

@@ -623,3 +623,4 @@ button.tape-box.focus .cover { box-shadow: 0 0 0 3px var(--accent), 8px 14px 22p
   .tv.cg .m-sub, .tv.cg .m-hint { display: none; }
 }
 .tv.cg.flipping video, .tv.cg.powering-on video { animation: none; }
+img[src*="/api/icons/"] { object-fit: contain; }

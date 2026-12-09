@@ -231,6 +231,23 @@ downloads it once:
 "logo": "https://…/your-logo.png"
 ```
 
+Real logos are found for you, in this order (a logo address or your own file
+always wins):
+
+1. **Your logo pack.** In Settings → Station logos, paste an Internet Archive
+   item that holds channel logos. Files are matched to channels by name, so
+   `CA - YTV.png` lands on YTV and `CA - MUCH MUSIC.png` on MuchMusic.
+   Canadian and US files win ties.
+2. **TMDB** (with your key). Show channels get the show's title logo
+   (`"logoShow": "Rugrats"`). Network channels get the network's logo, found
+   through shows that aired there:
+   `"network": "YTV", "networkShows": ["ReBoot"]`.
+   You can still set `"tmdbNetwork": 13` by hand.
+
+The defaults already carry these hints. Progress shows on Behind the Scenes
+as "Finding channel logos", and "Refresh titles, summaries & logos" there
+looks again. Channels with no match keep their drawn mark.
+
 ## The weather channel
 
 Seven screens in rotation, the same moment on every TV: a warning screen when

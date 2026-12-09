@@ -54,14 +54,18 @@ channel is a good candidate if it's slow).
 Every page except the TV has the same bar along the top, so Home is always one tap away.
 Settings keep one step of undo (`channels.json.bak`).
 
-## On Demand
+## On Demand: Rabbit Ears Video
 
 Channel 00, D on a keyboard, Select/View on a controller, or ON DEMAND on the
-remote opens a menu of every programme the box has found: Continue watching,
-Liked, My Tapes, then every channel. Pick one and it plays from the start, or
-from where you stopped. Pause, ◀ 10 s, ▶ 30 s; Back returns to the menu.
-From the phone, browse or search and tap to play on the TV, or send a search
-to the TV's menu.
+remote opens the video store. Aisles down the side: Continue watching, New
+Releases (newest tapes found), Staff Picks (what you've liked, or a dozen
+picked fresh each day), then an aisle per channel. Tapes sit cover-out on the
+shelves, with a "23 min in" sticker on ones you stopped. Pick one and it turns
+around: the back of the box has the title, year, length, episode, summary and
+about-the-show, then **Rent it**, or **Keep watching** / **Be kind, rewind**
+(with a VCR rewind) if you'd started it. During playback: pause, ◀ 10 s,
+▶ 30 s; Back returns to the store. From the phone, browse or search and tap
+to play on the TV, or send a search to the TV.
 
 ## Channels in the box
 

@@ -942,7 +942,7 @@ function setVolume(d) {
 // ---------- On Demand ----------
 // A menu of every programme the box has found: categories on the left,
 // programmes on the right. Plays from where you left off.
-const vod = { open: false, cats: [], ci: 0, items: [], ii: 0, focus: 'cats', title: '', fromMenu: false, loadSeq: 0 };
+const vod = { open: false, cats: [], ci: 0, items: [], ii: 0, focus: 'cats', title: '', fromMenu: false, loadSeq: 0, detail: false, btn: 0, cols: 4 };
 let vodSaveTimer = null;
 let vodFlashUntil = 0;
 const fmtHMS = (sec) => {
@@ -996,75 +996,179 @@ async function loadVodItems() {
   vod.title = body.title || cat.name;
   renderVod();
 }
+// ---------- the video store ----------
+const vodCols = () => Math.max(2, Math.floor((($('vod-items').clientWidth || 900) + 16) / (isPhone() ? 112 : 196)));
+const art = (it) => it.poster || it.still || it.thumb || '';
+const hue = (t) => [...String(t)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const mins = (s) => Math.round((s || 0) / 60);
+
+function tapeBox(it, i) {
+  const sel = vod.focus === 'items' && i === vod.ii;
+  return `<button type="button" class="tape-box${sel ? ' focus' : ''}" data-i="${i}" aria-label="${esc(it.title)}">
+    <div class="cover" style="--h:${hue(it.title)}">
+      ${art(it) ? `<img src="${esc(art(it))}" alt="" loading="lazy" class="${it.poster ? 'poster' : ''}" onerror="this.remove()">` : ''}
+      ${it.channel ? `<span class="badge mono">${esc(it.channel.num)}</span>` : ''}
+      ${it.position ? `<span class="sticker">${mins(it.position)} min in</span>` : ''}
+      <span class="cover-title">${esc(it.title)}</span>
+    </div></button>`;
+}
+
+function backOfBox(it) {
+  const meta = [it.year && !String(it.title).includes(String(it.year)) ? it.year : '', it.duration ? `${mins(it.duration)} min` : '', it.channel?.name].filter(Boolean).join(' · ');
+  const buttons = it.position
+    ? [['keep', `▶ Keep watching (${mins(it.position)} min in)`], ['rewind', '◀◀ Be kind, rewind']]
+    : [['keep', '▶ Rent it']];
+  return `<div class="box-back-in" role="dialog" aria-label="${esc(it.title)}">
+    <div class="bb-cover" style="--h:${hue(it.title)}">${art(it) ? `<img src="${esc(art(it))}" alt="" class="${it.poster ? 'poster' : ''}" onerror="this.remove()">` : ''}<span class="cover-title">${esc(it.title)}</span></div>
+    <div class="bb-text">
+      <div class="eyebrow">${esc(it.channel ? `Aisle ${it.channel.num} · ${it.channel.name}` : 'On Demand')}</div>
+      <h2>${esc(it.title)}</h2>
+      ${meta ? `<div class="bb-meta">${esc(meta)}</div>` : ''}
+      ${it.episode ? `<div class="bb-ep">${esc(it.episode)}</div>` : ''}
+      ${it.blurb ? `<p class="bb-blurb">${esc(it.blurb)}</p>` : ''}
+      ${it.episodeAbout || it.about ? `<p class="bb-about">${esc((it.episodeAbout || it.about).slice(0, 420))}</p>` : ''}
+      ${it.show?.about && !it.episodeAbout ? `<p class="bb-about"><b>About ${esc(it.show.name)}.</b> ${esc(it.show.about.slice(0, 320))}…</p>` : ''}
+      <div class="bb-buttons">${buttons.map(([act, label], k) => `<button type="button" data-act="${act}" class="${k === vod.btn ? 'focus' : ''}">${label}</button>`).join('')}</div>
+    </div>
+    <button type="button" class="bb-close" data-act="close" aria-label="Put it back">✕</button>
+  </div>`;
+}
+
 function renderVod() {
   $('vod-clock').textContent = fmtClock(serverNow());
   const cat = vod.cats[vod.ci];
-  $('vod-title').textContent = cat ? cat.name : 'Nothing here yet';
+  $('vod-title').textContent = cat ? cat.name : 'Shelves are empty';
   $('vod-cats').innerHTML = vod.cats
-    .map((c, i) => `<button type="button" class="vod-cat${i === vod.ci ? ' sel' : ''}${vod.focus === 'cats' && i === vod.ci ? ' focus' : ''}">
-      ${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<span class="vod-dot"></span>'}<span class="n">${esc(c.name)}</span>${c.count ? `<span class="c mono">${c.count}</span>` : ''}</button>`)
+    .map((c, i) => `<button type="button" class="vod-cat aisle${i === vod.ci ? ' sel' : ''}${vod.focus === 'cats' && i === vod.ci ? ' focus' : ''}">
+      <span class="aisle-no mono">${i + 1}</span>${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<span class="vod-dot"></span>'}<span class="n">${esc(c.name)}</span>${c.count ? `<span class="c mono">${c.count}</span>` : ''}</button>`)
     .join('') || '<div class="dim" style="padding:12px">The box hasn’t found any tapes yet.</div>';
-  $('vod-items').innerHTML = vod.items.length
-    ? vod.items
-        .map((it, i) => {
-          const meta = [it.year && !String(it.title).includes(String(it.year)) ? it.year : '', it.duration ? `${Math.round(it.duration / 60)} min` : '', it.channel && !cat?.icon ? it.channel.name : '']
-            .filter(Boolean).join(' · ');
-          const pct = it.position && it.duration ? Math.round((it.position / it.duration) * 100) : 0;
-          return `<button type="button" class="vod-item${vod.focus === 'items' && i === vod.ii ? ' focus' : ''}">
-            ${it.poster || it.still || it.thumb ? `<img class="th${it.poster ? ' poster' : ''}" src="${esc(it.poster || it.still || it.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
-            <div class="t">${esc(it.title)}</div>${meta ? `<div class="m">${esc(meta)}</div>` : ''}
-            ${it.episode ? `<div class="ep">${esc(it.episode)}</div>` : ''}
-            ${i === vod.ii && (it.blurb || it.about || it.episodeAbout || it.show?.about) ? `<div class="b">${esc(it.blurb || '')}${(it.episodeAbout || it.about) ? `<span class="about">${esc((it.episodeAbout || it.about).slice(0, 320))}</span>` : ''}${it.show?.about && !it.episodeAbout ? `<span class="about">About ${esc(it.show.name)}: ${esc(it.show.about.slice(0, 260))}…</span>` : ''}</div>` : ''}
-            ${pct ? `<div class="r"><i style="width:${pct}%"></i></div>` : ''}</button>`;
-        })
-        .join('')
-    : `<div class="dim" style="padding:18px 0">${cat ? 'Loading…' : ''}</div>`;
-  document.querySelector('#vod-cats .sel')?.scrollIntoView({ block: 'nearest' });
+  const cols = vodCols();
+  vod.cols = cols;
+  if (!vod.items.length) {
+    $('vod-items').innerHTML = `<div class="dim" style="padding:18px 0">${cat ? 'Stocking the shelves…' : ''}</div>`;
+  } else {
+    let html = '';
+    for (let r = 0; r < vod.items.length; r += cols) {
+      html += `<div class="shelf" style="--cols:${cols}">${vod.items.slice(r, r + cols).map((it, k) => tapeBox(it, r + k)).join('')}</div>`;
+    }
+    $('vod-items').innerHTML = html;
+  }
+  const d = $('vod-detail');
+  if (vod.detail && vod.items[vod.ii]) {
+    d.innerHTML = backOfBox(vod.items[vod.ii]);
+    d.hidden = false;
+  } else d.hidden = true;
+  document.querySelector('#vod-cats .sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   document.querySelector('#vod-items .focus')?.scrollIntoView({ block: 'nearest' });
-  $('vod-hint').textContent = vod.focus === 'cats' ? 'OK / ▶  Open   ▲ ▼  Browse   BACK  Live TV' : 'OK  Play   ▲ ▼  Browse   ◀  Categories   BACK  Categories';
+  $('vod-hint').textContent = vod.detail
+    ? 'OK  Choose   ◀ ▶  Switch   BACK  Put it back'
+    : vod.focus === 'cats' ? 'OK / ▶  Browse this aisle   ▲ ▼  Aisles   BACK  Live TV' : 'OK  Look at the box   ◀ ▶ ▲ ▼  Browse   BACK  Aisles';
 }
+
+function openBox(i) {
+  vod.ii = i;
+  vod.focus = 'items';
+  vod.detail = true;
+  vod.btn = 0;
+  renderVod();
+}
+function boxAction(act) {
+  const it = vod.items[vod.ii];
+  if (!it) return;
+  if (act === 'close') {
+    vod.detail = false;
+    return renderVod();
+  }
+  vod.detail = false;
+  if (act === 'rewind') return rewindThen(() => playVod({ ...it, position: 0 }, { fromMenu: true }));
+  playVod(it, { fromMenu: true });
+}
+
+// The VCR rewinding: a second and a half of squiggly lines before it plays.
+function rewindThen(next) {
+  const el = $('rewind');
+  el.hidden = false;
+  post('/api/ondemand/progress', { url: vod.items[vod.ii]?.url, position: 0, duration: 1 }).catch(() => {});
+  setTimeout(() => {
+    el.hidden = true;
+    next();
+  }, 1600);
+}
+
 $('vod-cats').addEventListener('click', (e) => {
   const el = e.target.closest('.vod-cat');
   if (!el) return;
   vod.ci = [...$('vod-cats').children].indexOf(el);
-  vod.focus = 'items';
+  vod.detail = false;
   loadVodItems().then(() => {
     vod.focus = 'items';
+    vod.ii = 0;
     renderVod();
   });
 });
 $('vod-items').addEventListener('click', (e) => {
-  const el = e.target.closest('.vod-item');
-  if (!el) return;
-  const i = [...$('vod-items').children].indexOf(el);
-  if (vod.focus === 'items' && vod.ii === i) return playVod(vod.items[i], { fromMenu: true });
-  vod.focus = 'items';
-  vod.ii = i;
-  renderVod(); // first tap selects and shows the summary; second tap plays
+  const el = e.target.closest('.tape-box');
+  if (el) openBox(Number(el.dataset.i)); // one tap: turn the box over
 });
+$('vod-detail').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act) return boxAction(act);
+  if (e.target === $('vod-detail')) boxAction('close'); // tapped outside the box
+});
+window.addEventListener('resize', () => vod.open && renderVod());
+
 let vodCatTimer = null;
 function vodKey(cmd) {
+  if (vod.detail) {
+    const n = vod.items[vod.ii]?.position ? 2 : 1;
+    if (['left', 'right', 'up', 'down'].includes(cmd)) {
+      vod.btn = (vod.btn + 1) % n;
+      return renderVod();
+    }
+    if (cmd === 'ok') return boxAction(vod.btn === 1 ? 'rewind' : 'keep');
+    if (cmd === 'back' || cmd === 'ondemand') return boxAction('close');
+    if (cmd === 'power') return powerOff();
+    return;
+  }
   if (vod.focus === 'cats') {
     if (cmd === 'up' || cmd === 'down') {
       if (!vod.cats.length) return;
       vod.ci = (vod.ci + (cmd === 'down' ? 1 : -1) + vod.cats.length) % vod.cats.length;
       renderVod();
       clearTimeout(vodCatTimer);
-      vodCatTimer = setTimeout(loadVodItems, 250); // don't load every category flicked past
+      vodCatTimer = setTimeout(loadVodItems, 250); // don't load every aisle flicked past
       return;
     }
     if (cmd === 'right' || cmd === 'ok') {
-      if (vod.items.length) vod.focus = 'items';
+      if (vod.items.length) {
+        vod.focus = 'items';
+        vod.ii = 0;
+      }
       return renderVod();
     }
     if (cmd === 'back' || cmd === 'ondemand' || cmd === 'left') return closeVod();
   } else {
-    if (cmd === 'up' || cmd === 'down') {
-      vod.ii = Math.min(vod.items.length - 1, Math.max(0, vod.ii + (cmd === 'down' ? 1 : -1)));
+    const cols = vod.cols || 4;
+    const last = vod.items.length - 1;
+    if (cmd === 'left') {
+      if (vod.ii % cols === 0) vod.focus = 'cats';
+      else vod.ii--;
       return renderVod();
     }
-    if (cmd === 'ok') return playVod(vod.items[vod.ii], { fromMenu: true });
-    if (cmd === 'left' || cmd === 'back') {
+    if (cmd === 'right') {
+      vod.ii = Math.min(last, vod.ii + 1);
+      return renderVod();
+    }
+    if (cmd === 'up') {
+      if (vod.ii - cols >= 0) vod.ii -= cols;
+      return renderVod();
+    }
+    if (cmd === 'down') {
+      vod.ii = Math.min(last, vod.ii + cols);
+      return renderVod();
+    }
+    if (cmd === 'ok') return openBox(vod.ii);
+    if (cmd === 'back') {
       vod.focus = 'cats';
       return renderVod();
     }
@@ -1079,6 +1183,7 @@ function vodKey(cmd) {
 }
 function closeVod({ retune = true } = {}) {
   vod.open = false;
+  vod.detail = false;
   $('vod').hidden = true;
   if (retune) tune(liveIndex());
 }

@@ -785,12 +785,30 @@ function vodItem(i) {
     position: h && h.position > 60 && h.position < (h.duration || i.duration) - 120 ? h.position : 0,
   };
 }
+// Staff Picks: what the family liked, or else a dozen picked fresh each day.
+function staffPicks(allowed) {
+  const liked = db.library.liked().filter((i) => allowed.has(i.channelId));
+  if (liked.length >= 4) return liked.slice(0, 24);
+  const urls = db.library.allUrls();
+  const rand = seededRandom(`staff:${today()}`);
+  const out = [];
+  for (let tries = 0; tries < 200 && out.length < 12 && urls.length; tries++) {
+    const it = db.library.get(urls[Math.floor(rand() * urls.length)]);
+    if (it && allowed.has(it.channelId) && !out.some((o) => o.url === it.url) && !noped(it.url)) out.push(it);
+  }
+  return [...liked, ...out].slice(0, 16);
+}
+
 function onDemandMenu(profile) {
   const allowed = allowedChannels(profile);
   const counts = db.library.counts();
   const cats = [];
   const cont = db.library.continueWatching().filter((i) => allowed.has(i.channelId));
   if (cont.length) cats.push({ id: 'continue', name: 'Continue watching', count: cont.length });
+  const fresh = db.library.newReleases({ limit: 60 }).filter((i) => allowed.has(i.channelId));
+  if (fresh.length) cats.push({ id: 'new', name: 'New Releases', count: fresh.length });
+  const picks = staffPicks(allowed);
+  if (picks.length) cats.push({ id: 'staff', name: 'Staff Picks', count: picks.length });
   const liked = db.library.liked().filter((i) => allowed.has(i.channelId));
   if (liked.length) cats.push({ id: 'liked', name: 'Liked', count: liked.length });
   const mine = db.myTapes.all();
@@ -1389,6 +1407,12 @@ const server = http.createServer(async (req, res) => {
       if (b === 'continue') {
         title = 'Continue watching';
         items = db.library.continueWatching();
+      } else if (b === 'new') {
+        title = 'New Releases';
+        items = db.library.newReleases({ limit: 60 });
+      } else if (b === 'staff') {
+        title = 'Staff Picks';
+        items = staffPicks(allowed);
       } else if (b === 'liked') {
         title = 'Liked';
         items = db.library.liked();

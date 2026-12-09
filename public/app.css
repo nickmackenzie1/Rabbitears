@@ -568,3 +568,58 @@ button.tape-box.focus .cover { box-shadow: 0 0 0 3px var(--accent), 8px 14px 22p
   .bb-buttons { flex-direction: column; } .bb-buttons button { width: 100%; }
 }
 @keyframes blink { 50% { opacity: .3; } }
+
+/* ---------- feel: power, flips, volume ---------- */
+/* Power on: the picture opens from a bright line, like a tube warming up. */
+.tv.powering-on > :not(.power) { animation: tubeon .75s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes tubeon {
+  0% { transform: scale(1, .004); filter: brightness(6); opacity: 1; }
+  35% { transform: scale(1, .012); filter: brightness(4); }
+  70% { transform: scale(1, 1.02); filter: brightness(1.4); }
+  100% { transform: none; filter: none; }
+}
+/* Power off: squeeze to a line, then a dot that fades. */
+.tv.powering-off > :not(.power) { animation: tubeoff .5s cubic-bezier(.6,0,.9,.4) both; }
+.tv.powering-off::after { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 24px 8px rgba(255,255,255,.6); z-index: 20; animation: tubedot .5s ease-in both; }
+@keyframes tubeoff {
+  0% { transform: none; filter: none; }
+  55% { transform: scale(1, .006); filter: brightness(5); }
+  100% { transform: scale(0, .006); filter: brightness(8); opacity: .8; }
+}
+@keyframes tubedot { 0%, 70% { opacity: 0; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(.2); } }
+
+/* Channel change: the picture jumps and rolls for a moment. */
+.tv.flipping video, .tv.flipping .tuneframe, .tv.flipping .static { animation: roll .32s steps(6) both; }
+@keyframes roll { 0% { transform: translateY(-8%); filter: brightness(1.6); } 50% { transform: translateY(5%); } 100% { transform: none; filter: none; } }
+
+/* Volume: the green bars every set had. */
+.volume { position: absolute; left: 50%; bottom: 9vh; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: rgba(0,0,0,.72); font-family: var(--mono); font-size: 30px; color: #6bff6b; text-shadow: 0 0 6px rgba(107,255,107,.6); z-index: 7; }
+.vol-bars { display: flex; gap: 4px; align-items: flex-end; }
+.vol-bars i { width: 10px; height: 22px; background: rgba(107,255,107,.15); }
+.vol-bars i.on { background: #6bff6b; box-shadow: 0 0 6px rgba(107,255,107,.6); }
+.vol-num { min-width: 2ch; text-align: right; }
+.volume.muted { color: #ff6b5e; text-shadow: 0 0 6px rgba(255,107,94,.6); }
+.tv:has(#info.show) .volume { bottom: calc(9vh + 190px); }
+#tv.guide-open .volume { bottom: 3vh; }
+
+/* Info banner slides up instead of just appearing. */
+.info.fade { transform: translateY(24px); transition: opacity .3s, transform .35s cubic-bezier(.2,.8,.3,1); }
+.info.fade.show { transform: none; }
+.osd.fade { transform: translateX(12px); transition: opacity .25s, transform .3s cubic-bezier(.2,.8,.3,1); }
+.osd.fade.show { transform: none; }
+
+/* Keep overlays out of each other's way. */
+.tv.cg .onair { display: none; }
+.tv.guide-open .crawl, .tv:has(#vod:not([hidden])) .crawl { display: none; }
+.tv.guide-open .bubbles, .tv.guide-open .otd { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tv.powering-on > *, .tv.powering-off > *, .tv.flipping video, .tv.flipping .tuneframe { animation: none !important; }
+}
+@media (pointer: coarse) and (max-width: 950px) {
+  .volume { font-size: 20px; gap: 10px; padding: 8px 12px; bottom: 30%; }
+  .vol-bars i { width: 6px; height: 14px; gap: 3px; }
+  .tv:has(#info.show) .volume { bottom: 30%; }
+  .tv.cg .m-sub, .tv.cg .m-hint { display: none; }
+}
+.tv.cg.flipping video, .tv.cg.powering-on video { animation: none; }

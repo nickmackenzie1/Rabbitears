@@ -60,6 +60,7 @@ button.danger{border-color:var(--bad);color:var(--bad)}
         <input id="names" type="text" placeholder="e.g. Sam, Riley"></label>
     </div>
     <label class="c"><input id="announcer" type="checkbox"> Announcer reads Up Next cards, block changes and goodnight</label>
+    <label class="c"><input id="sounds" type="checkbox"> TV sounds: the channel click, menu ticks and the power-on hum</label>
   </section>
 
   <section>
@@ -231,6 +232,7 @@ function renderAll() {
   $('pin').value = fam?.pin || '';
   $('names').value = (cfg.announcer?.names || []).join(', ');
   $('announcer').checked = cfg.announcer?.enabled !== false;
+  $('sounds').checked = cfg.sounds !== false;
   $('bed-start').value = cfg.bedtime?.start || '';
   $('bed-end').value = cfg.bedtime?.end || '';
   checks('bed-channels', cfg.bedtime?.channels || [], (ids) => ((cfg.bedtime ||= {}).channels = ids), (c) => !c.type || c.type === 'station');
@@ -260,6 +262,10 @@ $('names').addEventListener('input', (e) => {
 });
 $('announcer').addEventListener('change', (e) => {
   (cfg.announcer ||= {}).enabled = e.target.checked;
+  touch();
+});
+$('sounds').addEventListener('change', (e) => {
+  cfg.sounds = e.target.checked;
   touch();
 });
 for (const [id, k] of [['bed-start', 'start'], ['bed-end', 'end']]) {

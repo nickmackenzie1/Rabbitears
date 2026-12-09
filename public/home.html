@@ -18,9 +18,12 @@ body{margin:0;background:var(--ground);color:var(--ink);font-family:'Jost',syste
 h1{margin:6px 0 0;font-size:40px;font-weight:500}
 h2{margin:0 0 12px;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--faint);font-weight:400}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
-.clock{font-size:44px;line-height:1}
+.clock{font-size:44px;line-height:1;white-space:nowrap}
+@media (max-width:600px){h1{font-size:32px;white-space:nowrap}.clock{font-size:32px}.tile{min-height:0;padding:16px}}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
-.tile{display:flex;flex-direction:column;gap:8px;background:var(--panel);padding:20px;color:var(--ink);text-decoration:none;border-top:2px solid transparent;min-height:140px}
+.tile{display:flex;flex-direction:column;gap:8px;background:var(--panel);padding:20px;color:var(--ink);text-decoration:none;border-top:2px solid transparent;min-height:140px;transition:transform .15s ease-out,background .15s,border-color .15s;-webkit-tap-highlight-color:transparent}
+.tile:active{transform:scale(.98);background:#242120}
+@media (hover:hover){.tile:hover{transform:translateY(-2px);background:#211e1c}}
 .tile:hover,.tile:focus-visible{border-top-color:var(--accent);outline:none}
 .tile svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .tile b{font-size:22px;font-weight:500}

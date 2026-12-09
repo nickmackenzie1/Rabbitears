@@ -17,12 +17,14 @@ style.textContent = `
 .re-nav .brand img{width:26px;height:26px}
 .re-nav a.l{color:#bdb6ab;text-decoration:none;font:400 15px Jost,system-ui,sans-serif;padding:14px 10px;white-space:nowrap;border-bottom:2px solid transparent}
 .re-nav a.l:hover{color:#F2EEE6}
-.re-nav a.l.on{color:#F2EEE6;border-bottom-color:#FF6A1A}`;
+.re-nav a.l.on{color:#F2EEE6;border-bottom-color:#FF6A1A}
+@media (max-width:700px){.re-nav div{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent);padding-right:40px}.re-nav .brand span{display:none}}`;
 document.head.appendChild(style);
 const nav = document.createElement('nav');
 nav.className = 're-nav';
 nav.setAttribute('aria-label', 'Rabbit Ears');
-nav.innerHTML = `<div><a class="brand" href="/home"><img src="/icon.svg" alt="">Rabbit Ears</a>${LINKS.map(
+nav.innerHTML = `<div><a class="brand" href="/home"><img src="/icon.svg" alt=""><span>Rabbit Ears</span></a>${LINKS.map(
   ([href, label]) => `<a class="l${href === here ? ' on' : ''}" href="${href}"${href === here ? ' aria-current="page"' : ''}>${label}</a>`
 ).join('')}</div>`;
 document.body.prepend(nav);
+nav.querySelector('a.l.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });

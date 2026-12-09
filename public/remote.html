@@ -21,7 +21,8 @@ select{height:44px;background:var(--panel);color:var(--ink);border:1px solid var
 .now .num{font-size:44px;color:var(--accent);line-height:1}
 .now .title{font-size:18px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button{font:inherit;color:var(--ink);background:transparent;border:1px solid #5a554f;min-height:56px;font-size:16px;cursor:pointer;touch-action:manipulation}
-button:active{background:var(--panel)}
+button{transition:transform .08s ease-out,background .12s;-webkit-tap-highlight-color:transparent}
+button:active{background:var(--panel);transform:scale(.96)}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--ground);font-weight:700}
 .row{display:grid;gap:8px;margin-bottom:8px}
 .r2{grid-template-columns:1fr 1fr}.r3{grid-template-columns:repeat(3,1fr)}.r4{grid-template-columns:repeat(4,1fr)}

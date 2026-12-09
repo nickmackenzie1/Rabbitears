@@ -12,6 +12,7 @@ const store = {
 
 const state = {
   power: false,
+  sounds: true,
   profiles: [],
   profile: store.get('profile', ''),
   channels: [],
@@ -77,6 +78,104 @@ let audio = null;
 let hiss = null;
 let tone = null;
 
+// A quick vertical roll: when the channel changes, and again as the picture locks in.
+function roll() {
+  tvEl.classList.remove('flipping');
+  void tvEl.offsetWidth;
+  tvEl.classList.add('flipping');
+  clearTimeout(roll.t);
+  roll.t = setTimeout(() => tvEl.classList.remove('flipping'), 400);
+}
+video.addEventListener('playing', () => {
+  if (state.rolledSeq === state.tuneSeq || state.vod) return;
+  state.rolledSeq = state.tuneSeq;
+  roll();
+});
+
+// ---------- TV sounds ----------
+// Small synthesized sounds, so the box feels like a set: a relay click when the
+// channel changes, a soft tick in the menus, a thump and hum at power on.
+const sfx = {
+  ok() { return audio && state.sounds && !video.muted && audio.state !== 'closed'; },
+  env(node, peak, attack, decay, at = audio.currentTime) {
+    const g = audio.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(peak * Math.max(0.15, video.volume), at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
+    node.connect(g).connect(audio.destination);
+    return g;
+  },
+  noise(dur) {
+    const buf = audio.createBuffer(1, Math.ceil(audio.sampleRate * dur), audio.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = audio.createBufferSource();
+    src.buffer = buf;
+    return src;
+  },
+  tone(freq, type = 'sine') {
+    const o = audio.createOscillator();
+    o.type = type;
+    o.frequency.value = freq;
+    return o;
+  },
+  click() {
+    if (!sfx.ok()) return;
+    audio.resume?.();
+    const t = audio.currentTime;
+    const n = sfx.noise(0.03);
+    const bp = audio.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.9;
+    n.connect(bp); sfx.env(bp, 0.35, 0.001, 0.025, t); n.start(t);
+    const th = sfx.tone(110, 'triangle');
+    th.frequency.exponentialRampToValueAtTime(55, t + 0.06);
+    sfx.env(th, 0.25, 0.002, 0.07, t); th.start(t); th.stop(t + 0.1);
+  },
+  tick() {
+    if (!sfx.ok()) return;
+    const t = audio.currentTime;
+    const o = sfx.tone(1750);
+    sfx.env(o, 0.035, 0.002, 0.03, t); o.start(t); o.stop(t + 0.05);
+  },
+  select() {
+    if (!sfx.ok()) return;
+    const t = audio.currentTime;
+    for (const [f, d] of [[880, 0], [1320, 0.06]]) {
+      const o = sfx.tone(f, 'triangle');
+      sfx.env(o, 0.05, 0.004, 0.09, t + d); o.start(t + d); o.stop(t + d + 0.12);
+    }
+  },
+  back() {
+    if (!sfx.ok()) return;
+    const t = audio.currentTime;
+    const o = sfx.tone(660, 'triangle');
+    o.frequency.exponentialRampToValueAtTime(440, t + 0.08);
+    sfx.env(o, 0.045, 0.004, 0.09, t); o.start(t); o.stop(t + 0.12);
+  },
+  powerOn() {
+    if (!sfx.ok()) return;
+    const t = audio.currentTime;
+    const th = sfx.tone(70, 'sine');
+    th.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+    sfx.env(th, 0.45, 0.005, 0.3, t); th.start(t); th.stop(t + 0.4);
+    const n = sfx.noise(0.6);
+    const lp = audio.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900;
+    n.connect(lp); sfx.env(lp, 0.12, 0.02, 0.5, t); n.start(t);
+    const hum = sfx.tone(15700); // the flyback whine, faint and gone in a second
+    sfx.env(hum, 0.006, 0.05, 1.2, t + 0.1); hum.start(t + 0.1); hum.stop(t + 1.5);
+  },
+  powerOff() {
+    if (!sfx.ok()) return;
+    const t = audio.currentTime;
+    const o = sfx.tone(1200, 'sine');
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.3);
+    sfx.env(o, 0.05, 0.003, 0.32, t); o.start(t); o.stop(t + 0.4);
+    const th = sfx.tone(60, 'sine');
+    sfx.env(th, 0.3, 0.004, 0.2, t + 0.02); th.start(t + 0.02); th.stop(t + 0.3);
+  },
+};
+
 function drawStatic() {
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -98,10 +197,12 @@ function staticOn() {
     src.buffer = buf;
     src.loop = true;
     const gain = audio.createGain();
-    gain.gain.value = 0.05 * video.volume;
+    gain.gain.setValueAtTime(0.0001, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.05 * Math.max(0.05, video.volume), audio.currentTime + 0.06);
     src.connect(gain).connect(audio.destination);
     src.start();
     hiss = src;
+    hiss.gainNode = gain;
   }
 }
 // While a channel loads: a still of the moment you're tuning into fades in
@@ -130,7 +231,14 @@ function staticOff() {
   staticCanvas.classList.remove('on');
   if (staticRaf) cancelAnimationFrame(staticRaf);
   staticRaf = null;
-  if (hiss) { hiss.stop(); hiss = null; }
+  if (hiss) {
+    const h = hiss;
+    hiss = null;
+    try {
+      h.gainNode.gain.setTargetAtTime(0.0001, audio.currentTime, 0.08);
+      h.stop(audio.currentTime + 0.4);
+    } catch { try { h.stop(); } catch {} }
+  }
 }
 // The sign-off tone: 1 kHz, quiet, fades after ten seconds.
 function toneOn() {
@@ -225,7 +333,7 @@ function renderInfo() {
     n.showing,
     sub,
     pct,
-    `${fmtLeft((cur.endMs - t) / 1000)} LEFT`,
+    cur.endMs - t >= 60e3 ? `${fmtLeft((cur.endMs - t) / 1000)} LEFT` : 'ENDING',
     next ? `Up next · ${fmtClock(next.startMs)} · ${next.title}` : ''
   );
 }
@@ -502,7 +610,12 @@ async function tune(index, { quiet = false } = {}) {
   if (ch.type === 'ondemand') return openVod();
   store.set('channel', ch.id);
 
-  if (!quiet) { staticOn(); showOsd(); }
+  if (!quiet) {
+    sfx.click();
+    roll();
+    staticOn();
+    showOsd();
+  }
   video.pause();
   hideLayers();
   const started = performance.now();
@@ -715,6 +828,7 @@ async function openGuide() {
   if (!state.power) return;
   loadChannels(); // pick up channels made from the phone
   state.guideOpen = true;
+  sfx.select();
   state.guideSel = state.index;
   $('guide').hidden = false;
   tvEl.classList.add('guide-open'); // the picture shrinks into the preview box and keeps playing
@@ -879,6 +993,11 @@ async function powerOn(profileId = state.profile) {
   if (!audio) {
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
   }
+  audio?.resume?.();
+  sfx.powerOn();
+  tvEl.classList.remove('powering-off');
+  tvEl.classList.add('powering-on');
+  setTimeout(() => tvEl.classList.remove('powering-on'), 900);
   document.documentElement.requestFullscreen?.().catch(() => {});
   await loadChannels();
   const i = state.channels.findIndex((c) => c.id === store.get('channel'));
@@ -892,6 +1011,13 @@ function powerOff() {
   if (!state.power) return;
   state.power = false;
   state.tuneSeq++;
+  sfx.powerOff();
+  // The picture collapses to a line, then a dot, before the power screen.
+  tvEl.classList.add('powering-off');
+  setTimeout(() => { tvEl.classList.remove('powering-off'); finishPowerOff(); }, 520);
+}
+function finishPowerOff() {
+  if (state.power) return;
   closeGuide();
   hideLayers();
   staticOff();
@@ -934,9 +1060,17 @@ function enterDigit(d) {
   else timers.digits = setTimeout(go, 1500);
 }
 function setVolume(d) {
-  video.volume = Math.min(1, Math.max(0, Math.round((video.volume + d) * 10) / 10));
+  video.volume = Math.min(1, Math.max(0, Math.round((video.volume + d) * 20) / 20));
   video.muted = false;
-  toast(`VOL ${'▮'.repeat(Math.round(video.volume * 10))}${'▯'.repeat(10 - Math.round(video.volume * 10))}`, 1500);
+  showVolume();
+  sfx.tick();
+}
+function showVolume() {
+  const n = video.muted ? 0 : Math.round(video.volume * 20);
+  const el = $('volume');
+  el.innerHTML = `<span class="vol-label">${video.muted ? 'MUTE' : 'VOLUME'}</span><span class="vol-bars">${'<i class="on"></i>'.repeat(n)}${'<i></i>'.repeat(20 - n)}</span><span class="vol-num">${n}</span>`;
+  el.classList.toggle('muted', video.muted);
+  flash(el, 1800);
 }
 
 // ---------- On Demand ----------
@@ -1276,6 +1410,12 @@ function vodPlaybackKey(cmd) {
 }
 
 function action(cmd, arg) {
+  // Menu sounds: a tick to move, a chime to choose, a blip to go back.
+  if (!state.power || state.guideOpen || (vod.open && !state.vod)) {
+    if (['up', 'down', 'left', 'right'].includes(cmd)) sfx.tick();
+    else if (cmd === 'ok') sfx.select();
+    else if (cmd === 'back') sfx.back();
+  }
   if (state.power && cmd === 'play') return playVod(String(arg));
   if (state.power && cmd === 'search') return openVod({ search: String(arg || '').slice(0, 80) });
   if (state.power && state.vod && vodPlaybackKey(cmd) !== 'pass') return;
@@ -1302,16 +1442,16 @@ function action(cmd, arg) {
   switch (cmd) {
     case 'up': return flip(1);
     case 'down': return flip(-1);
-    case 'ondemand': return openVod();
+    case 'ondemand': sfx.select(); return openVod();
     case 'tune': return tuneById(arg);
     case 'digit': return enterDigit(String(arg));
     case 'ok':
     case 'guide': return openGuide();
     case 'info': showOsd(); return showInfo();
     case 'back': return state.shifted ? goLive() : ['osd', 'onair', 'info'].forEach((id) => $(id).classList.remove('show'));
-    case 'mute': video.muted = !video.muted; return toast(video.muted ? 'MUTE' : 'SOUND ON', 1200);
-    case 'volup': return setVolume(0.1);
-    case 'voldown': return setVolume(-0.1);
+    case 'mute': video.muted = !video.muted; return showVolume();
+    case 'volup': return setVolume(0.05);
+    case 'voldown': return setVolume(-0.05);
     case 'power': return powerOff();
     case 'crt': state.crt = !state.crt; applyCrt(); return toast(state.crt ? 'CRT ON' : 'CRT OFF', 1200);
     case 'pause': return vcrPause();
@@ -1452,6 +1592,7 @@ function connectRemote() {
   try {
     const { body } = await api('/api/profiles');
     state.profiles = body.profiles || [];
+    state.sounds = body.sounds !== false;
   } catch {}
   profileSel = Math.max(0, state.profiles.findIndex((p) => p.id === state.profile));
   renderProfiles();

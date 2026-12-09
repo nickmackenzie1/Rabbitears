@@ -270,6 +270,16 @@ on Grown-ups so the kids can't switch over:
 Remote POWER turns a TV back on with the profile it last had.
 `/?autostart&profile=kids` skips the power screen.
 
+## How it feels
+
+The box sounds and moves like a set. The picture opens from a bright line at
+power on, with a thump and the faint flyback hum, and collapses to a dot at
+power off. Changing channel gives a relay click and a quick vertical roll, and
+the picture rolls once more as it locks in. Volume shows the old green bars
+(20 steps). Menus tick as you move, chime when you choose and blip on back.
+Turn the sounds off in Settings → Household. Motion is skipped when the
+device asks for reduced motion.
+
 ## CRT mode
 
 C (or the remote's CRT button) adds scanlines, rounded corners, a slight

@@ -1056,6 +1056,7 @@ const server = http.createServer(async (req, res) => {
     if (a === 'profiles' && !b) {
       return send(res, 200, {
         profiles: (config.profiles || []).map((p) => ({ id: p.id, name: p.name, locked: !!p.pin })),
+        sounds: config.sounds !== false,
       });
     }
     if (a === 'profiles' && b && c === 'unlock' && req.method === 'POST') {

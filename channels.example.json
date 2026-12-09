@@ -7,7 +7,8 @@
       "ytv",
       "snick-tgif",
       "christmas",
-      "teletoon"
+      "teletoon",
+      "rugrats"
     ],
     "signoffQuery": "(\"sign off\" OR \"sign-off\" OR signoff OR \"station closedown\") AND (tv OR station OR anthem)"
   },
@@ -35,7 +36,8 @@
         "christmas",
         "weather",
         "cable-guide",
-        "teletoon"
+        "teletoon",
+        "rugrats"
       ]
     }
   ],
@@ -69,6 +71,31 @@
         "query": "subject:(commercials) AND year:[1992 TO 2000]",
         "seconds": 90,
         "maxSeconds": 120
+      }
+    },
+    {
+      "id": "rugrats",
+      "num": 4,
+      "call": "RUGS",
+      "name": "Rugrats",
+      "since": 3,
+      "addTo": [
+        "kids",
+        "bedtime"
+      ],
+      "blurb": "Tommy, Chuckie and the babies, taped off Nickelodeon and YTV with the ads.",
+      "query": "rugrats AND (commercials OR nickelodeon OR ytv OR broadcast OR \"off air\" OR vhs OR episode)",
+      "minMinutes": 8,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1991 TO 2004]",
+        "seconds": 90,
+        "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "pill",
+        "color": "#1FA37A"
       }
     },
     {
@@ -293,6 +320,48 @@
       }
     },
     {
+      "id": "northern-exposure",
+      "num": 16,
+      "call": "NEXP",
+      "name": "Northern Exposure",
+      "since": 3,
+      "blurb": "Cicely, Alaska, 1990–95: the CBS run, taped off the air.",
+      "query": "\"northern exposure\" AND (commercials OR broadcast OR \"off air\" OR vhs OR recording OR episode OR cbs)",
+      "minMinutes": 20,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[1990 TO 1995]",
+        "seconds": 90,
+        "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "shield",
+        "color": "#2F6FED"
+      }
+    },
+    {
+      "id": "bobs-burgers",
+      "num": 17,
+      "call": "BOBS",
+      "name": "Bob’s Burgers",
+      "since": 3,
+      "blurb": "The Belchers and their burger joint, from Fox Sunday nights.",
+      "query": "(\"bob's burgers\" OR \"bobs burgers\") AND (episode OR broadcast OR commercials OR \"off air\" OR fox OR recording)",
+      "minMinutes": 15,
+      "slotMinutes": 30,
+      "rows": 80,
+      "breaks": {
+        "query": "subject:(commercials) AND year:[2011 TO 2020]",
+        "seconds": 90,
+        "maxSeconds": 120
+      },
+      "icon": {
+        "shape": "diamond",
+        "color": "#D43F6B"
+      }
+    },
+    {
       "id": "born-89",
       "num": 19,
       "call": "1989",
@@ -370,5 +439,5 @@
       "blurb": "Everything you've taped, on a loop."
     }
   ],
-  "lineupVersion": 2
+  "lineupVersion": 3
 }

@@ -70,6 +70,7 @@ to the TV's menu.
 | 01 | Cable Guide | every channel's now and next, scrolling, with a live preview of a different channel each minute |
 | 02 | This Day in TV | only tapes recorded on today's date in past years (widens to the week on quiet days); rebuilds at midnight |
 | 03 | Saturday Morning '90s | ad breaks between tapes |
+| 04 | Rugrats | Kids profile, signs off at bedtime; episodes start on the half hour |
 | 05 | YTV | |
 | 06 | Channel 6 Local | a real weekly schedule built from the other channels: cartoons Saturday mornings and weekday mornings, after-school shows, news at six, TGIF on Fridays, Sunday night animation, a movie at nine, late night at eleven |
 | 07 | MuchMusic | |
@@ -79,6 +80,8 @@ to the TV's menu.
 | 12 | Movie Night | Superchannel, First Choice, The Movie Network, *Dinner and a Movie*; movies start on the hour or half hour with an "Up next" card |
 | 14 | Local Forecast | Amherstview conditions and 5-day forecast (Open-Meteo), music from the Archive |
 | 15 | Sunday Night Animation | Simpsons, King of the Hill, Futurama, Family Guy era with the ads; shows start on the half hour |
+| 16 | Northern Exposure | the CBS run, 1990–95, episodes on the hour |
+| 17 | Bob’s Burgers | episodes start on the half hour |
 | 19 | Born in '89 | |
 | 21 | '90s Commercials | |
 | 23 | After Dark | Teletoon at Night, The Detour, Adult Swim; only on the air 9 PM – 5 AM |
